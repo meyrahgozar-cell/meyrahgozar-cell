@@ -1,0 +1,1338 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دفتر کارما</title>
+<style>
+  :root{
+    --bg:#f5f2ec; --card:#fff; --ink:#26221c; --muted:#8a8175;
+    --accent:#0f766e; --accent-2:#115e59; --danger:#b91c1c;
+    --good:#15803d; --neutral:#a16207; --bad:#b91c1c; --line:#e7e1d6;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:"Vazirmatn","Segoe UI",Tahoma,sans-serif;
+    font-size:15px; line-height:1.7;
+  }
+  header{padding:18px 20px 6px; max-width:1100px; margin:0 auto}
+  header h1{margin:0; font-size:22px; letter-spacing:-.3px}
+  #dateLine{color:var(--muted); font-size:13px; margin-top:2px}
+  #streakLine{color:var(--accent-2); font-size:13px; font-weight:600}
+  nav{max-width:1100px; margin:10px auto 0; padding:0 20px; display:flex; gap:8px}
+  nav button{
+    background:transparent; border:1px solid var(--line); color:var(--ink);
+    padding:8px 14px; border-radius:10px; cursor:pointer; font:inherit; font-size:14px;
+  }
+  nav button.active{background:var(--accent); color:#fff; border-color:var(--accent)}
+  main{max-width:1100px; margin:0 auto; padding:16px 20px 60px}
+  .card{
+    background:var(--card); border:1px solid var(--line); border-radius:14px;
+    padding:16px 18px; margin-bottom:16px; box-shadow:0 1px 0 rgba(0,0,0,.02);
+  }
+  .card h2{margin:0 0 10px; font-size:16px}
+  .muted{color:var(--muted)}
+  .small{font-size:12.5px}
+  .notice{background:#fff8e6; border:1px solid #f0e0b0; padding:12px; border-radius:10px; color:#7a5b00}
+  .row{display:flex; gap:8px; flex-wrap:wrap}
+  button{
+    font:inherit; cursor:pointer; border-radius:10px; border:1px solid var(--accent);
+    background:var(--accent); color:#fff; padding:8px 14px;
+  }
+  button.ghost{background:#fff; color:var(--accent)}
+  button.danger{background:var(--danger); border-color:var(--danger)}
+  button.small{padding:4px 10px; font-size:13px; border-radius:8px}
+  button:disabled{opacity:.5; cursor:not-allowed}
+  input,select,textarea{
+    font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:10px;
+    background:#fff; color:var(--ink); width:100%;
+  }
+  label{display:block; margin-bottom:10px; font-size:13px; color:var(--muted)}
+  label input,label select{margin-top:4px}
+  #clauseText{font-size:17px; line-height:2.1}
+  .w{
+    background:transparent; border:0; color:inherit; font:inherit; padding:0 1px;
+    border-bottom:1px dotted transparent; cursor:pointer; border-radius:4px;
+  }
+  .w:hover{background:#e6f4f1; border-bottom-color:var(--accent)}
+  .w.active{background:#ccebe5; border-bottom-color:var(--accent)}
+  #wordPanel{margin-top:12px; padding-top:12px; border-top:1px dashed var(--line)}
+  .word-big{font-size:20px; font-weight:700; color:var(--accent-2)}
+  .meaning{margin:6px 0 10px; font-size:14.5px}
+  .word-actions{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px}
+  .entry-row{display:flex; align-items:center; gap:10px; padding:7px 0; border-bottom:1px solid var(--line)}
+  .entry-row:last-child{border-bottom:0}
+  .entry-level{font-size:12.5px; padding:1px 8px; border-radius:999px; color:#fff}
+  .entry-row.good .entry-level{background:var(--good)}
+  .entry-row.neutral .entry-level{background:var(--neutral)}
+  .entry-row.bad .entry-level{background:var(--bad)}
+  .entry-score{font-weight:700; min-width:34px}
+  .entry-note{flex:1; color:#4a4338; font-size:13.5px}
+  .stats{display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px}
+  .stats>div{background:#fbf9f4; border:1px solid var(--line); border-radius:10px; padding:10px 12px}
+  .stats span{display:block; color:var(--muted); font-size:12px}
+  .stats strong{font-size:18px}
+  .chat-layout{display:grid; grid-template-columns:230px 1fr; gap:14px}
+  @media (max-width:760px){.chat-layout{grid-template-columns:1fr}}
+  .conv-sidebar{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; max-height:70vh; overflow:auto}
+  .conv-sidebar h2{font-size:14px; margin:0 0 8px}
+  .conv-item{
+    display:block; width:100%; text-align:right; background:#fbf9f4; border:1px solid var(--line);
+    border-radius:10px; padding:8px 10px; margin-bottom:6px; color:var(--ink);
+  }
+  .conv-item.active{border-color:var(--accent); background:#e6f4f1}
+  .conv-word{display:block; font-weight:700}
+  .conv-meta{display:block; font-size:11.5px; color:var(--muted)}
+  .chat-main{background:var(--card); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; min-height:60vh}
+  .chat-header{padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:10px; align-items:center; flex-wrap:wrap; justify-content:space-between}
+  .chat-title{font-size:15px}
+  .chat-sub{font-size:12.5px; color:var(--muted)}
+  .messages{padding:14px 16px; overflow:auto; flex:1; max-height:56vh}
+  .empty{color:var(--muted); text-align:center; padding:40px 10px}
+  .msg{margin-bottom:14px}
+  .msg-role{font-size:12px; color:var(--muted); margin-bottom:4px; display:flex; gap:8px; align-items:center}
+  .model-badge{background:#eef2f1; color:var(--accent-2); border-radius:999px; padding:0 8px; font-size:11px}
+  .msg.user .msg-body{background:#eef6f4; border:1px solid #d7ebe6; padding:8px 12px; border-radius:12px; width:fit-content; max-width:90%}
+  .msg.assistant .msg-body{background:#fbf9f4; border:1px solid var(--line); padding:10px 14px; border-radius:12px}
+  .msg-body p{margin:0 0 8px}
+  .msg-body p:last-child{margin-bottom:0}
+  .msg-body ul,.msg-body ol{margin:0 0 8px; padding-inline-start:22px}
+  .msg-body h1,.msg-body h2,.msg-body h3,.msg-body h4{margin:10px 0 6px; font-size:15px}
+  .msg-body code{background:#efe9dd; padding:1px 5px; border-radius:5px; font-size:12.5px}
+  .msg-body strong{font-weight:800}
+  .raw{margin-top:6px; font-size:12px}
+  .raw pre{white-space:pre-wrap; background:#f4efe6; padding:8px; border-radius:8px; max-height:180px; overflow:auto; margin:4px 0 0}
+  .caret{display:inline-block; width:8px; height:16px; background:var(--accent); animation:blink 1s steps(1) infinite; vertical-align:middle; border-radius:2px}
+  @keyframes blink{50%{opacity:0}}
+  .request-box{margin:0 16px 10px; font-size:12.5px}
+  .request-box pre{white-space:pre-wrap; word-break:break-all; background:#f4efe6; padding:10px; border-radius:8px; max-height:240px; overflow:auto}
+  .composer{display:flex; gap:8px; padding:12px 16px; border-top:1px solid var(--line)}
+  .composer textarea{resize:vertical; min-height:44px}
+  #toast{
+    position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(20px);
+    background:#26221c; color:#fff; padding:10px 18px; border-radius:12px; font-size:13.5px;
+    opacity:0; pointer-events:none; transition:.25s; z-index:50; max-width:90vw;
+  }
+  #toast.show{opacity:1; transform:translateX(-50%) translateY(0)}
+  .auth-ok{font-size:13.5px; display:flex; gap:10px; align-items:center; flex-wrap:wrap}
+  .auth-form{display:grid; gap:8px; max-width:360px}
+  .stats .neg{color:var(--bad)}
+  .stats .pos{color:var(--good)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>دفتر کارما</h1>
+  <div id="dateLine"></div>
+  <div id="streakLine"></div>
+</header>
+
+<nav>
+  <button data-tab="journal" class="active">دفتر امروز</button>
+  <button data-tab="chat">گفتگو</button>
+  <button data-tab="settings">تنظیمات</button>
+</nav>
+
+<main>
+  <section id="tab-journal">
+    <div class="card">
+      <h2>بند امروز</h2>
+      <div id="clauseText"></div>
+      <div id="wordPanel" hidden></div>
+    </div>
+
+    <div id="authBox"></div>
+
+    <div id="journalBox" hidden>
+      <div class="card">
+        <h2>ثبت امروز</h2>
+        <form id="entryForm">
+          <div class="row" style="align-items:end">
+            <label style="flex:1; margin:0">سطح
+              <select id="levelSel">
+                <option value="good">خوب</option>
+                <option value="neutral">خنثی</option>
+                <option value="bad">بد</option>
+              </select>
+            </label>
+            <label style="flex:1; margin:0">امتیاز
+              <select id="scoreSel"></select>
+            </label>
+            <label style="flex:2; margin:0">یادداشت (حداکثر ۲۰۰ نویسه)
+              <input id="noteInput" maxlength="200" placeholder="اختیاری">
+            </label>
+            <button type="submit" style="height:38px">ثبت</button>
+          </div>
+        </form>
+        <div id="todayEntries" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <h2>آمار</h2>
+        <div class="stats">
+          <div><span>جمع امروز</span><strong id="statToday">—</strong></div>
+          <div><span>جمع این ماه</span><strong id="statMonth">—</strong></div>
+          <div><span>روزهای پاک</span><strong id="statClean" class="pos">—</strong></div>
+          <div><span>روزهای منفی</span><strong id="statNeg" class="neg">—</strong></div>
+          <div><span>بهترین روز</span><strong id="statBest">—</strong></div>
+          <div><span>بدترین روز</span><strong id="statWorst">—</strong></div>
+          <div><span>شمار روز پاک (زنجیره)</span><strong id="statStreak">—</strong></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-chat" hidden>
+    <div class="chat-layout">
+      <aside class="conv-sidebar">
+        <h2>گفتگوها</h2>
+        <div id="convList"></div>
+      </aside>
+      <div class="chat-main">
+        <div id="chatHeader" class="chat-header"></div>
+        <div id="messages" class="messages"></div>
+        <details id="requestBox" class="request-box" hidden>
+          <summary>بدنهٔ دقیق درخواست ارسالی</summary>
+          <pre id="requestPre"></pre>
+        </details>
+        <div id="composer" class="composer" hidden>
+          <textarea id="msgInput" rows="2" placeholder="پرسش خود را بنویسید…"></textarea>
+          <button id="sendBtn">ارسال</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-settings" hidden>
+    <div class="card">
+      <h2>Supabase (دفتر کارما)</h2>
+      <label>URL<input id="sbUrl" dir="ltr" placeholder="https://xxxx.supabase.co"></label>
+      <label>Publishable key<input id="sbKey" dir="ltr" placeholder="sb_publishable_..."></label>
+      <button id="saveSb">ذخیره و اتصال</button>
+      <p class="muted small">مقادیر پیش‌فرض از پروژهٔ متصل تنظیم شده‌اند؛ فقط در صورت نیاز به پروژهٔ دیگر عوض کنید.</p>
+    </div>
+
+    <div class="card">
+      <h2>OpenRouter</h2>
+      <label>API key<input id="aiKey" type="password" dir="ltr" placeholder="sk-or-..."></label>
+      <label>مدل پیش‌فرض<input id="aiModel" dir="ltr" list="modelList" placeholder="openai/gpt-4o-mini"></label>
+      <datalist id="modelList">
+        <option value="openai/gpt-4o-mini">
+        <option value="openai/gpt-4o">
+        <option value="anthropic/claude-3.5-sonnet">
+        <option value="google/gemini-flash-1.5">
+        <option value="meta-llama/llama-3.1-70b-instruct">
+        <option value="mistralai/mistral-large">
+      </datalist>
+      <button id="saveAi">ذخیره</button>
+      <p class="muted small">کلید فقط در همین مرورگر (localStorage) می‌ماند و درخواست مستقیم از مرورگر به OpenRouter می‌رود؛ هیچ سرور واسطه‌ای وجود ندارد.</p>
+    </div>
+
+    <div class="card">
+      <h2>GitHub (واژه‌نامه)</h2>
+      <label>Token<input id="ghToken" type="password" dir="ltr"></label>
+      <label>Repo (owner/repo)<input id="ghRepo" dir="ltr" placeholder="user/karma-dict"></label>
+      <label>Path<input id="ghPath" dir="ltr" value="dictionary.json"></label>
+      <label>Branch<input id="ghBranch" dir="ltr" value="main"></label>
+      <div class="row">
+        <button id="saveGh">ذخیره</button>
+        <button id="pushGh" class="ghost">ارسال واژه‌نامه به GitHub</button>
+      </div>
+      <p class="muted small">بدون توکن، اصلاحات فقط در همین مرورگر می‌مانند.</p>
+    </div>
+
+    <div class="card">
+      <h2>پاک‌سازی</h2>
+      <div class="row">
+        <button id="clearConvs" class="danger">پاک کردن همهٔ گفتگوها</button>
+        <button id="clearAll" class="danger">پاک کردن همهٔ داده‌های محلی</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+(function(){
+'use strict';
+
+/* ============================================================
+   ثابت‌ها و وضعیت
+   ============================================================ */
+const LS = {
+  AI_KEY:'karma.ai.key', AI_MODEL:'karma.ai.model',
+  GH_TOKEN:'karma.gh.token', GH_REPO:'karma.gh.repo',
+  GH_PATH:'karma.gh.path', GH_BRANCH:'karma.gh.branch',
+  DICT:'karma.dict', CONVS:'karma.convs', ACTIVE:'karma.active',
+  SB_URL:'karma.sb.url', SB_KEY:'karma.sb.key',
+};
+const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
+const CUT_MARK = '\n\n⏹ [قطع]';
+const MAX_HISTORY_CHARS = 48000;
+const MAX_CONVS = 30;
+const MAX_MSGS = 200;
+const DEFAULT_MODEL = 'openai/gpt-4o-mini';
+const DEFAULT_SB_URL = 'https://zlvsmjhwyzfdecfyhxal.supabase.co';
+const DEFAULT_SB_KEY = 'sb_publishable_dwpPjAJGmMQbwXdqLeeQ4Q_CSEca0cm';
+const SYSTEM_PROMPT = 'تو دستیاری برای تحلیل واژه‌های بندهای ادبی فارسی هستی. پاسخ‌ها را کوتاه، دقیق و به فارسی بنویس. از حاشیه‌روی و تعارف بپرهیز. تنها پاسخ نهایی را بنویس.';
+
+const state = {
+  sb:null, session:null,
+  entries:[], streak:0,
+  convs:[], activeId:null,
+  selectedWord:null,
+  sending:false,
+  lastRequest:null,
+  tab:'journal',
+};
+let streamingCtx = null;
+
+/* ============================================================
+   ابزارهای عمومی
+   ============================================================ */
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
+
+function lsGet(k, d=null){
+  try{ const v = localStorage.getItem(k); return v==null?d:JSON.parse(v); }
+  catch(e){ return d; }
+}
+function persist(k, v){
+  try{ localStorage.setItem(k, JSON.stringify(v)); return true; }
+  catch(e){
+    if (isQuota(e)) {
+      try{
+        const convs = lsGet(LS.CONVS, []);
+        if (Array.isArray(convs) && convs.length > 1 && k !== LS.CONVS) {
+          const trimmed = convs.slice(1);
+          localStorage.setItem(LS.CONVS, JSON.stringify(trimmed));
+          state.convs = trimmed;
+          localStorage.setItem(k, JSON.stringify(v));
+          toast('حافظه پر شد؛ قدیمی‌ترین گفتگو حذف شد.');
+          return true;
+        }
+        if (k === LS.CONVS && Array.isArray(v) && v.length > 1) {
+          const trimmed = v.slice(1);
+          localStorage.setItem(LS.CONVS, JSON.stringify(trimmed));
+          state.convs = trimmed;
+          toast('حافظه پر شد؛ قدیمی‌ترین گفتگو حذف شد.');
+          return false;
+        }
+      }catch(e2){}
+      toast('حافظهٔ مرورگر پر شده است؛ ذخیره ممکن نشد.');
+      return false;
+    }
+    toast('خطا در ذخیره‌سازی.');
+    return false;
+  }
+}
+function isQuota(e){
+  return e && (e.name === 'QuotaExceededError' || e.code === 22 || e.code === 1014);
+}
+let toastTimer;
+function toast(msg, ms=3200){
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove('show'), ms);
+}
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function uid(){
+  return 'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+}
+function faNum(n){
+  if (n === null || n === undefined) return '—';
+  return String(n).replace(/-/g,'−').replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+}
+function b64encode(str){
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin);
+}
+function b64decode(b64){
+  const bin = atob(b64.replace(/\n/g,''));
+  const bytes = Uint8Array.from(bin, c=>c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+/* ============================================================
+   تاریخ تهران
+   ============================================================ */
+function tehranDateStr(d = new Date()){
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone:'Asia/Tehran', year:'numeric', month:'2-digit', day:'2-digit'
+  }).format(d);
+}
+function tehranDayIndex(){
+  const s = tehranDateStr();
+  return Math.floor(Date.parse(s + 'T00:00:00Z') / 86400000);
+}
+function faDate(d = new Date()){
+  try{
+    return new Intl.DateTimeFormat('fa-IR', { timeZone:'Asia/Tehran', dateStyle:'full' }).format(d);
+  }catch(e){ return tehranDateStr(d); }
+}
+function faDateShort(iso){
+  try{
+    const d = new Date(iso + 'T12:00:00Z');
+    return new Intl.DateTimeFormat('fa-IR', { timeZone:'Asia/Tehran', month:'short', day:'numeric' }).format(d);
+  }catch(e){ return iso; }
+}
+function updateDateLine(){
+  $('#dateLine').textContent = faDate();
+}
+
+/* ============================================================
+   بندها (چرخش روزانه، یکسان برای همه)
+   ============================================================ */
+const CLAUSES = [
+  { id:'c1',  text:'آدمی هرچه بیشتر بداند، بیشتر می‌فهمد که نمی‌داند. دانش، چراغی است که تاریکیِ نادانی را روشن‌تر می‌کند.' },
+  { id:'c2',  text:'صبر، تلخ است اما میوه‌اش شیرین. هرکه در برابر سختی شکیبایی کند، سرانجام راهی می‌یابد.' },
+  { id:'c3',  text:'زبان آدمی، آینهٔ دل اوست. هر سخنی که بر زبان می‌رانی، نشانی از آنچه در درون داری است.' },
+  { id:'c4',  text:'دوستی، گنجی است که با زر و سیم به دست نمی‌آید. دوست راستین کسی است که در تنگنا کنارت بماند.' },
+  { id:'c5',  text:'آزادی، نه به معنای بی‌بند و باری، بلکه به معنای دانستنِ بندها و برگزیدنِ راه است.' },
+  { id:'c6',  text:'گذشته را نمی‌توان تغییر داد، اما می‌توان از آن آموخت. آینده در دستان کسی است که امروز بیدار است.' },
+  { id:'c7',  text:'کتاب، بهترین هم‌نشین است؛ نه خسته می‌شود، نه خیانت می‌کند، نه از تو می‌گریزد.' },
+  { id:'c8',  text:'عشق، اگر با خرد همراه نباشد، به آتش می‌ماند که خانه را می‌سوزاند.' },
+  { id:'c9',  text:'هر روز، فرصتی تازه است. دیروز رفته است و فردا نیامده؛ پس امروز را دریاب.' },
+  { id:'c10', text:'سکوت، گاه رساتر از هزار سخن است. کسی که می‌داند کی خاموش باشد، زبان را می‌شناسد.' },
+  { id:'c11', text:'نیکی، اگر از سر ریا باشد، ارزش خود را از دست می‌دهد. بی‌ریا باش تا نیکی‌ات بماند.' },
+  { id:'c12', text:'ترس، دشمنی است که در درون ما خانه دارد. با شناختنش، می‌توان بر آن چیره شد.' },
+  { id:'c13', text:'طبیعت، آموزگار بی‌زبانی است که هر روز درسی تازه می‌دهد، اگر چشمِ دیدن داشته باشیم.' },
+  { id:'c14', text:'امید، نانی است که هر بامداد از نو باید پخت. کسی که امید را رها کند، راه را گم می‌کند.' },
+  { id:'c15', text:'حقیقت، تلخ است اما شفا می‌بخشد. دروغ، شیرین است اما زخم می‌زند.' },
+  { id:'c16', text:'بخشش، نه فراموشی است و نه ضعف؛ شجاعتِ رها کردنِ کینه است.' },
+  { id:'c17', text:'کار، عبادتی است اگر با پاکی انجام شود. دستی که کار می‌کند، از دستی که گدایی می‌کند شریف‌تر است.' },
+  { id:'c18', text:'خیال، پلی است میان آنچه هست و آنچه می‌تواند باشد. اما پلی که به واقعیت نرسد، سرابی بیش نیست.' },
+  { id:'c19', text:'سلامت، تاجی است بر سرِ تندرستان که تنها بیماران آن را می‌بینند.' },
+  { id:'c20', text:'معلم، شمعی است که خود می‌سوزد تا راه دیگران روشن شود.' },
+];
+function currentClause(){
+  return CLAUSES[((tehranDayIndex() % CLAUSES.length) + CLAUSES.length) % CLAUSES.length];
+}
+
+/* ============================================================
+   واژه‌نامهٔ بذر + اصلاحات
+   ============================================================ */
+const SEED_DICT = {
+  'دانش':'آگاهی؛ علمی که از آموختن به دست می‌آید',
+  'نادانی':'بی‌خبری؛ جهل',
+  'چراغ':'وسیلهٔ روشنایی؛ مایهٔ روشنی',
+  'تاریکی':'نبودِ نور؛ ظلمت',
+  'صبر':'شکیبایی؛ تحمل سختی',
+  'شکیبایی':'صبر؛ بردباری',
+  'میوه':'محصولِ درخت؛ نتیجه',
+  'دوستی':'رابطهٔ صمیمانه و مبتنی بر اعتماد',
+  'گنج':'مالِ نهفته؛ خزانه',
+  'راستین':'حقیقی؛ واقعی',
+  'تنگنا':'سختی؛ مضیقه',
+  'آزادی':'رهایی از بند؛ توانِ برگزیدن',
+  'بیدار':'هوشیار؛ آگاه',
+  'خرد':'عقل؛ توانِ تشخیص درست',
+  'آتش':'شعله؛ سوزندگی',
+  'سکوت':'خاموشی',
+  'ریا':'خودنمایی؛ انجام کار برای نمایش',
+  'نیکی':'کار خوب؛ احسان',
+  'ترس':'بیم؛ هراس',
+  'طبیعت':'جهانِ پیرامونِ ما',
+  'امید':'انتظارِ خیر در آینده',
+  'حقیقت':'آنچه واقعیت دارد؛ راستی',
+  'دروغ':'سخنِ ناراست',
+  'بخشش':'گذشتن از خطای دیگری',
+  'کینه':'دشمنیِ نهفته در دل',
+  'خیال':'تصور؛ پندار',
+  'سراب':'نمای فریبندهٔ آب در بیابان',
+  'سلامت':'تندرستی',
+  'تاج':'زیورِ سرِ پادشاهان',
+  'معلم':'آموزگار',
+  'شمع':'پیه‌سوز؛ روشنی‌بخش',
+};
+function getCorrections(){
+  const c = lsGet(LS.DICT, {});
+  return (c && typeof c === 'object' && !Array.isArray(c)) ? c : {};
+}
+function getMeaning(word){
+  const corr = getCorrections();
+  if (corr[word] && corr[word].meaning) return corr[word].meaning;
+  return SEED_DICT[word] || '';
+}
+function setMeaning(word, meaning, source){
+  const corr = getCorrections();
+  corr[word] = { meaning, source, updatedAt: Date.now() };
+  persist(LS.DICT, corr);
+}
+
+/* ============================================================
+   تاریخچه و کوتاه‌سازی
+   ============================================================ */
+function trimHistory(messages, maxChars){
+  let msgs = messages.map(m => ({ role:m.role, content:m.content }));
+  let total = msgs.reduce((s,m)=>s+m.content.length, 0);
+  while (total > maxChars && msgs.length > 1){
+    total -= msgs[0].content.length;
+    msgs.shift();
+  }
+  while (msgs.length && msgs[0].role !== 'user'){
+    total -= msgs[0].content.length;
+    msgs.shift();
+  }
+  return msgs;
+}
+function capMessages(conv){
+  while (conv.messages.length > MAX_MSGS) conv.messages.shift();
+  while (conv.messages.length && conv.messages[0].role !== 'user') conv.messages.shift();
+}
+
+/* ============================================================
+   ذخیره/بازیابی گفتگوها
+   ============================================================ */
+function loadConvs(){
+  const c = lsGet(LS.CONVS, []);
+  state.convs = Array.isArray(c) ? c : [];
+  state.activeId = lsGet(LS.ACTIVE, null);
+  if (state.activeId && !state.convs.some(x=>x.id===state.activeId)) state.activeId = null;
+}
+function saveConvs(){
+  let convs = state.convs;
+  if (convs.length > MAX_CONVS){
+    convs = [...convs].sort((a,b)=>(a.updatedAt||0)-(b.updatedAt||0));
+    convs = convs.slice(convs.length - MAX_CONVS);
+    state.convs = convs;
+  }
+  persist(LS.CONVS, convs);
+  persist(LS.ACTIVE, state.activeId);
+}
+function activeConv(){
+  if (!state.activeId) return null;
+  return state.convs.find(c => c.id === state.activeId) || null;
+}
+function setActiveConv(id){
+  state.activeId = id;
+  persist(LS.ACTIVE, id);
+}
+
+/* ============================================================
+   مارک‌داون سبک + جهت خط
+   ============================================================ */
+function dirOf(s){
+  const fa = (s.match(/[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/g)||[]).length;
+  const la = (s.match(/[A-Za-z\u00C0-\u024F]/g)||[]).length;
+  return la > fa ? 'ltr' : 'rtl';
+}
+function inline(text){
+  let t = String(text);
+  t = t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  t = t.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+  return t;
+}
+function renderMarkdown(src, streaming){
+  let text = String(src || '');
+  if (streaming){
+    const lines = text.split('\n');
+    if (lines.length && /^#{1,6}\s*$/.test(lines[lines.length-1])) lines.pop();
+    text = lines.join('\n');
+  }
+  const lines = text.split('\n');
+  let html = '';
+  let listType = null;
+  const closeList = () => { if (listType){ html += '</'+listType+'>'; listType = null; } };
+  for (const line of lines){
+    if (/^\s*$/.test(line)){ closeList(); continue; }
+    let m;
+    if ((m = line.match(/^(#{1,6})\s+(.*)$/))){
+      closeList();
+      html += `<h${m[1].length} dir="${dirOf(m[2])}">${inline(m[2])}</h${m[1].length}>`;
+      continue;
+    }
+    if ((m = line.match(/^\s*[-*]\s+(.*)$/))){
+      if (listType !== 'ul'){ closeList(); html += '<ul>'; listType = 'ul'; }
+      html += `<li dir="${dirOf(m[1])}">${inline(m[1])}</li>`;
+      continue;
+    }
+    if ((m = line.match(/^\s*\d+[.)]\s+(.*)$/))){
+      if (listType !== 'ol'){ closeList(); html += '<ol>'; listType = 'ol'; }
+      html += `<li dir="${dirOf(m[1])}">${inline(m[1])}</li>`;
+      continue;
+    }
+    closeList();
+    html += `<p dir="${dirOf(line)}">${inline(line)}</p>`;
+  }
+  closeList();
+  return html;
+}
+
+/* ============================================================
+   رندر بند و واژه‌ها
+   ============================================================ */
+const WORD_RE_SRC = '[\\u0621-\\u064A\\u066E-\\u06D3\\u06F0-\\u06F9\\u200c]+';
+function renderClauseInto(el, text){
+  let out = '', last = 0, m;
+  const re = new RegExp(WORD_RE_SRC, 'g');
+  while ((m = re.exec(text))){
+    out += escapeHtml(text.slice(last, m.index));
+    const w = m[0];
+    const active = state.selectedWord === w ? ' active' : '';
+    out += `<button class="w${active}" data-w="${escapeHtml(w)}">${escapeHtml(w)}</button>`;
+    last = m.index + w.length;
+  }
+  out += escapeHtml(text.slice(last));
+  el.innerHTML = out;
+  $$('.w', el).forEach(btn => {
+    btn.onclick = () => selectWord(btn.dataset.w);
+  });
+}
+function renderClauseCard(){
+  const el = $('#clauseText');
+  renderClauseInto(el, currentClause().text);
+}
+function selectWord(w){
+  state.selectedWord = w;
+  renderClauseCard();
+  renderWordPanel();
+}
+
+/* ============================================================
+   پنل واژه
+   ============================================================ */
+function renderWordPanel(){
+  const panel = $('#wordPanel');
+  const w = state.selectedWord;
+  if (!w){ panel.hidden = true; panel.innerHTML = ''; return; }
+  panel.hidden = false;
+  const meaning = getMeaning(w);
+  panel.innerHTML = `
+    <div class="word-head"><span class="word-big">${escapeHtml(w)}</span></div>
+    <div class="meaning">${meaning ? escapeHtml(meaning) : '<span class="muted">معنی ثبت نشده است.</span>'}</div>
+    <div class="word-actions">
+      <button id="analyzeBtn">تحلیل و گفتگو</button>
+      <button id="suggestBtn" class="ghost">پیشنهاد معنی با AI</button>
+      <button id="editBtn" class="ghost">اصلاح دستی</button>
+    </div>
+    <div id="suggestBox"></div>
+    <div id="editBox"></div>
+  `;
+  $('#analyzeBtn').onclick = () => startAnalysis(w);
+  $('#suggestBtn').onclick = () => suggestMeaning(w);
+  $('#editBtn').onclick = () => showEditMeaning(w);
+}
+function showEditMeaning(w){
+  const box = $('#editBox');
+  box.innerHTML = `
+    <div class="row" style="margin-top:8px">
+      <input id="editInput" style="flex:1" maxlength="200" value="${escapeHtml(getMeaning(w))}" placeholder="معنی جدید">
+      <button id="editSave">ذخیره</button>
+      <button id="editCancel" class="ghost">لغو</button>
+    </div>`;
+  $('#editSave').onclick = () => {
+    const v = $('#editInput').value.trim();
+    if (!v){ toast('معنی نمی‌تواند خالی باشد.'); return; }
+    setMeaning(w, v, 'manual');
+    renderWordPanel();
+    toast('معنی ذخیره شد.');
+  };
+  $('#editCancel').onclick = () => { box.innerHTML = ''; };
+}
+
+/* ============================================================
+   پیشنهاد معنی با AI
+   ============================================================ */
+function extractJson(text){
+  const m = String(text).match(/\{[\s\S]*\}/);
+  if (!m) return null;
+  try{ return JSON.parse(m[0]); }catch(e){ return null; }
+}
+async function suggestMeaning(word){
+  const key = lsGet(LS.AI_KEY, '');
+  if (!key){ toast('برای پیشنهاد معنی، ابتدا کلید OpenRouter را در تنظیمات وارد کنید.'); return; }
+  const box = $('#suggestBox');
+  box.innerHTML = '<div class="muted small">در حال گرفتن پیشنهاد…</div>';
+  const model = lsGet(LS.AI_MODEL, DEFAULT_MODEL) || DEFAULT_MODEL;
+  const clause = currentClause();
+  const prompt = 'برای واژهٔ «' + word + '» در بند «' + clause.text + '» یک معنیِ کوتاه و دقیق پیشنهاد بده. ' +
+    'فقط و فقط یک شیء JSON به این شکل برگردان: {"meaning":"...","fits":true} ' +
+    'اگر پیشنهاد با بند نمی‌خواند یا از بافت بند دور است، مقدار fits را false بگذار.';
+  let content = '';
+  try{
+    const res = await fetch(OPENROUTER_URL, {
+      method:'POST',
+      headers:{
+        'Authorization':'Bearer '+key,
+        'Content-Type':'application/json',
+        'HTTP-Referer': location.origin,
+        'X-Title':'Karma Journal'
+      },
+      body: JSON.stringify({
+        model,
+        messages:[{role:'system',content:SYSTEM_PROMPT},{role:'user',content:prompt}],
+        stream:false,
+        temperature:0.3
+      })
+    });
+    if (!res.ok){
+      if (res.status === 401) throw new Error('کلید OpenRouter نامعتبر است (۴۰۱).');
+      if (res.status === 429) throw new Error('محدودیت نرخ درخواست (۴۲۹). کمی بعد تلاش کنید.');
+      throw new Error('خطای سرور (' + res.status + ').');
+    }
+    const j = await res.json();
+    content = j.choices?.[0]?.message?.content || '';
+  }catch(e){
+    box.innerHTML = '<div class="neg small">⚠️ ' + escapeHtml(e.message) + '</div>';
+    return;
+  }
+  const parsed = extractJson(content);
+  const current = getMeaning(word);
+  let ok = false, meaning = '', reason = '';
+  if (!parsed || typeof parsed.meaning !== 'string' || !parsed.meaning.trim()){
+    reason = 'پاسخ AI ساختار معتبر نداشت.';
+  } else if (parsed.fits !== true){
+    reason = 'پیشنهاد با بند نمی‌خواند و پذیرفته نشد.';
+  } else if (parsed.meaning.trim() === current){
+    reason = 'پیشنهاد با معنی فعلی یکسان است.';
+  } else if (parsed.meaning.trim().length > 200){
+    reason = 'پیشنهاد بیش از ۲۰۰ نویسه است.';
+  } else {
+    ok = true;
+    meaning = parsed.meaning.trim();
+  }
+  if (!ok){
+    box.innerHTML = '<div class="muted small">' + escapeHtml(reason) + '</div>' +
+      '<details class="small" style="margin-top:6px"><summary>پاسخ خام</summary><pre>' + escapeHtml(content) + '</pre></details>';
+    return;
+  }
+  box.innerHTML = `
+    <div class="small" style="margin-top:8px">پیشنهاد: <strong>${escapeHtml(meaning)}</strong></div>
+    <div class="row" style="margin-top:6px">
+      <button id="acceptMeaning">پذیرش</button>
+      <button id="rejectMeaning" class="ghost">رد</button>
+    </div>`;
+  $('#acceptMeaning').onclick = () => {
+    setMeaning(word, meaning, 'ai');
+    renderWordPanel();
+    if (lsGet(LS.GH_TOKEN) && lsGet(LS.GH_REPO)){
+      pushDictToGitHub().then(()=>toast('معنی در GitHub ذخیره شد.')).catch(e=>toast('ذخیره در GitHub ناموفق: ' + e.message));
+    } else {
+      toast('معنی به‌صورت محلی ذخیره شد.');
+    }
+  };
+  $('#rejectMeaning').onclick = () => { box.innerHTML = ''; };
+}
+
+/* ============================================================
+   GitHub
+   ============================================================ */
+async function pushDictToGitHub(){
+  const token = lsGet(LS.GH_TOKEN, '');
+  const repo = lsGet(LS.GH_REPO, '');
+  const path = lsGet(LS.GH_PATH, 'dictionary.json') || 'dictionary.json';
+  const branch = lsGet(LS.GH_BRANCH, 'main') || 'main';
+  if (!token || !repo) throw new Error('توکن یا مخزن GitHub تنظیم نشده است.');
+  const api = 'https://api.github.com/repos/' + repo + '/contents/' + encodeURIComponent(path);
+  const headers = { 'Authorization':'Bearer '+token, 'Accept':'application/vnd.github+json' };
+  let sha = null, remote = {};
+  const getRes = await fetch(api + '?ref=' + encodeURIComponent(branch), { headers });
+  if (getRes.ok){
+    const j = await getRes.json();
+    sha = j.sha;
+    try{ remote = JSON.parse(b64decode(j.content || '')) || {}; }catch(e){ remote = {}; }
+  } else if (getRes.status !== 404){
+    throw new Error('GitHub GET ' + getRes.status);
+  }
+  const merged = Object.assign({}, remote, getCorrections());
+  const body = {
+    message:'update karma dictionary',
+    content: b64encode(JSON.stringify(merged, null, 2)),
+    branch
+  };
+  if (sha) body.sha = sha;
+  const putRes = await fetch(api, {
+    method:'PUT',
+    headers: Object.assign({ 'Content-Type':'application/json' }, headers),
+    body: JSON.stringify(body)
+  });
+  if (!putRes.ok) throw new Error('GitHub PUT ' + putRes.status);
+  return true;
+}
+
+/* ============================================================
+   Supabase و کارما
+   ============================================================ */
+function initSupabase(){
+  const url = lsGet(LS.SB_URL, DEFAULT_SB_URL);
+  const key = lsGet(LS.SB_KEY, DEFAULT_SB_KEY);
+  if (!url || !key || !window.supabase){ state.sb = null; return; }
+  try{
+    state.sb = window.supabase.createClient(url, key);
+    state.sb.auth.onAuthStateChange((evt, session) => {
+      state.session = session;
+      renderAuth();
+      if (session) loadKarma();
+    });
+  }catch(e){
+    state.sb = null;
+    console.error('Supabase init:', e);
+  }
+}
+function renderAuth(){
+  const el = $('#authBox');
+  const journalBox = $('#journalBox');
+  if (!state.sb){
+    el.innerHTML = '<div class="notice">اتصال Supabase برقرار نشد. آدرس و کلید را در تنظیمات بررسی کنید.</div>';
+    journalBox.hidden = true;
+    return;
+  }
+  if (!state.session){
+    el.innerHTML = `
+      <div class="card">
+        <h2>ورود به دفتر</h2>
+        <div class="auth-form">
+          <input id="authEmail" type="email" placeholder="ایمیل" dir="ltr">
+          <input id="authPass" type="password" placeholder="گذرواژه" dir="ltr">
+          <div class="row">
+            <button id="signInBtn">ورود</button>
+            <button id="signUpBtn" class="ghost">ثبت‌نام</button>
+          </div>
+          <div id="authMsg" class="muted small"></div>
+        </div>
+      </div>`;
+    $('#signInBtn').onclick = () => authAction('in');
+    $('#signUpBtn').onclick = () => authAction('up');
+    journalBox.hidden = true;
+    return;
+  }
+  el.innerHTML = `<div class="card"><div class="auth-ok">وارد شده‌اید: <span dir="ltr">${escapeHtml(state.session.user.email || '')}</span>
+    <button id="signOutBtn" class="small ghost">خروج</button></div></div>`;
+  $('#signOutBtn').onclick = () => state.sb.auth.signOut();
+  journalBox.hidden = false;
+}
+async function authAction(kind){
+  const email = $('#authEmail').value.trim();
+  const pass = $('#authPass').value;
+  const msg = $('#authMsg');
+  if (!email || !pass){ msg.textContent = 'ایمیل و گذرواژه لازم است.'; return; }
+  msg.textContent = 'در حال انجام…';
+  const fn = kind === 'in' ? state.sb.auth.signInWithPassword : state.sb.auth.signUp;
+  const { error } = await fn.call(state.sb.auth, { email, password: pass });
+  if (error) msg.textContent = translateAuthError(error);
+  else if (kind === 'up') msg.textContent = 'اگر تأیید ایمیل لازم باشد، پیوند را بررسی کنید.';
+  else msg.textContent = '';
+}
+function translateAuthError(err){
+  const m = (err && err.message) || '';
+  if (/invalid login/i.test(m)) return 'ایمیل یا گذرواژه نادرست است.';
+  if (/already registered/i.test(m)) return 'این ایمیل قبلاً ثبت شده است.';
+  return m || 'خطای ورود.';
+}
+
+async function loadKarma(){
+  if (!state.sb || !state.session) return;
+  let all = [], from = 0, page = 1000;
+  for (let i=0;i<6;i++){
+    const { data, error } = await state.sb
+      .from('karma_entries')
+      .select('*')
+      .order('entry_date', { ascending:false })
+      .range(from, from + page - 1);
+    if (error){ toast(translateDbError(error)); break; }
+    all = all.concat(data || []);
+    if (!data || data.length < page) break;
+    from += page;
+  }
+  state.entries = all;
+  try{
+    const { data: st } = await state.sb.rpc('karma_streak');
+    state.streak = (st === null || st === undefined) ? 0 : st;
+  }catch(e){ state.streak = 0; }
+  renderEntries();
+  renderStats();
+}
+function translateDbError(err){
+  const m = ((err && err.message) || '').toLowerCase();
+  if (m.includes('row-level security') || (err && err.code === '42501')){
+    return 'ثبت یا تغییر برای روزهای گذشته مجاز نیست؛ دفتر هر روز نیمه‌شب تهران بسته می‌شود.';
+  }
+  if (m.includes('check constraint') || (err && err.code === '23514')){
+    return 'مقدار با سطح انتخابی هم‌خوان نیست.';
+  }
+  return 'خطا: ' + ((err && err.message) || 'نامشخص');
+}
+function computeStats(entries){
+  const byDay = new Map();
+  for (const e of entries){
+    if (!byDay.has(e.entry_date)) byDay.set(e.entry_date, { sum:0, count:0 });
+    const d = byDay.get(e.entry_date);
+    d.sum += e.score; d.count++;
+  }
+  const days = Array.from(byDay.entries()).map(([date, v]) => ({ date, sum:v.sum, count:v.count }));
+  const today = tehranDateStr();
+  const todaySum = byDay.has(today) ? byDay.get(today).sum : 0;
+  const monthPrefix = new Intl.DateTimeFormat('en-CA', {
+    timeZone:'Asia/Tehran', year:'numeric', month:'2-digit'
+  }).format(new Date());
+  const monthSum = entries
+    .filter(e => String(e.entry_date).startsWith(monthPrefix))
+    .reduce((s,e) => s + e.score, 0);
+  const cleanDays = days.filter(d => d.sum >= 0).length;
+  const negDays = days.filter(d => d.sum < 0).length;
+  const sorted = [...days].sort((a,b)=> b.sum - a.sum);
+  const best = sorted[0] || null;
+  const worst = sorted.length ? sorted[sorted.length-1] : null;
+  return { todaySum, monthSum, cleanDays, negDays, best, worst, days };
+}
+function renderStats(){
+  const s = computeStats(state.entries);
+  $('#statToday').textContent = faNum(s.todaySum);
+  $('#statMonth').textContent = faNum(s.monthSum);
+  $('#statClean').textContent = faNum(s.cleanDays);
+  $('#statNeg').textContent = faNum(s.negDays);
+  $('#statBest').textContent = s.best ? (faDateShort(s.best.date) + ' (' + faNum(s.best.sum) + ')') : '—';
+  $('#statWorst').textContent = s.worst ? (faDateShort(s.worst.date) + ' (' + faNum(s.worst.sum) + ')') : '—';
+  $('#statStreak').textContent = faNum(state.streak ?? 0);
+  $('#streakLine').textContent = state.session ? ('زنجیرهٔ روزهای پاک: ' + faNum(state.streak ?? 0)) : '';
+}
+function renderEntries(){
+  const today = tehranDateStr();
+  const todays = state.entries.filter(e => e.entry_date === today);
+  const el = $('#todayEntries');
+  if (!todays.length){
+    el.innerHTML = '<div class="muted small">امروز هنوز چیزی ثبت نشده است.</div>';
+    return;
+  }
+  el.innerHTML = '';
+  for (const e of todays){
+    const row = document.createElement('div');
+    row.className = 'entry-row ' + e.level;
+    const label = e.level === 'good' ? 'خوب' : e.level === 'neutral' ? 'خنثی' : 'بد';
+    row.innerHTML = `
+      <span class="entry-level">${label}</span>
+      <span class="entry-score">${e.score > 0 ? '+' : ''}${faNum(e.score)}</span>
+      <span class="entry-note">${escapeHtml(e.note || '')}</span>
+      <button class="small ghost">حذف</button>`;
+    row.querySelector('button').onclick = () => deleteEntry(e.id);
+    el.appendChild(row);
+  }
+}
+function updateScoreOptions(){
+  const level = $('#levelSel').value;
+  const sel = $('#scoreSel');
+  const opts = level === 'good' ? [1,2] : level === 'neutral' ? [0] : [-1,-2];
+  sel.innerHTML = opts.map(o => `<option value="${o}">${faNum(o)}</option>`).join('');
+}
+async function submitEntry(ev){
+  ev.preventDefault();
+  if (!state.sb || !state.session){ toast('ابتدا وارد شوید.'); return; }
+  const level = $('#levelSel').value;
+  const score = parseInt($('#scoreSel').value, 10);
+  const noteRaw = $('#noteInput').value.trim();
+  const note = noteRaw ? noteRaw.slice(0, 200) : null;
+  const { error } = await state.sb.from('karma_entries').insert({ level, score, note });
+  if (error){ toast(translateDbError(error)); return; }
+  $('#noteInput').value = '';
+  toast('ثبت شد.');
+  await loadKarma();
+}
+async function deleteEntry(id){
+  if (!state.sb || !state.session) return;
+  const { error } = await state.sb.from('karma_entries').delete().eq('id', id);
+  if (error){ toast(translateDbError(error)); return; }
+  toast('حذف شد.');
+  await loadKarma();
+}
+
+/* ============================================================
+   گفتگو با AI
+   ============================================================ */
+function buildAnalysisPrompt(word, clauseText){
+  return 'واژهٔ «' + word + '» را در بند زیر تحلیل کن: معنی، نقش دستوری، و کاربردش در این بند را کوتاه و دقیق توضیح بده.\n\nبند: «' + clauseText + '»';
+}
+function buildReanalysisPrompt(word, clauseText){
+  return 'تحلیلی تازه و متفاوت از تحلیل‌های پیشین برای واژهٔ «' + word + '» در بند «' + clauseText + '» ارائه بده.';
+}
+function startAnalysis(word){
+  const clause = currentClause();
+  let conv = state.convs.find(c => c.clauseId === clause.id && c.word === word);
+  if (!conv){
+    conv = {
+      id: uid(), word, clauseId: clause.id,
+      model: lsGet(LS.AI_MODEL, DEFAULT_MODEL) || DEFAULT_MODEL,
+      locked: false,
+      messages: [],
+      createdAt: Date.now(), updatedAt: Date.now()
+    };
+    conv.messages.push({ role:'user', content: buildAnalysisPrompt(word, clause.text) });
+    state.convs.push(conv);
+    setActiveConv(conv.id);
+    saveConvs();
+    switchTab('chat');
+    sendToAI(conv);
+  } else {
+    conv.messages.push({ role:'user', content: buildReanalysisPrompt(word, clause.text) });
+    conv.updatedAt = Date.now();
+    setActiveConv(conv.id);
+    saveConvs();
+    switchTab('chat');
+    sendToAI(conv);
+  }
+}
+async function sendToAI(conv){
+  if (state.sending){ toast('پاسخ قبلی هنوز در جریان است.'); return; }
+  const key = lsGet(LS.AI_KEY, '');
+  if (!key){ toast('برای ارسال درخواست، کلید OpenRouter را در تنظیمات وارد کنید.'); return; }
+  const model = conv.model || lsGet(LS.AI_MODEL, DEFAULT_MODEL) || DEFAULT_MODEL;
+
+  const history = trimHistory(conv.messages, MAX_HISTORY_CHARS);
+  const bodyObj = {
+    model,
+    messages: [{ role:'system', content: SYSTEM_PROMPT }].concat(history),
+    stream: true,
+    temperature: 0.7
+  };
+  const bodyStr = JSON.stringify(bodyObj);
+  state.lastRequest = { url: OPENROUTER_URL, bodyStr };
+  renderRequestBox();
+
+  const msg = { role:'assistant', content:'', model, cutoff:false, error:false };
+  conv.messages.push(msg);
+  capMessages(conv);
+  conv.locked = true;
+  conv.model = model;
+  conv.updatedAt = Date.now();
+  saveConvs();
+
+  const controller = new AbortController();
+  state.sending = true;
+  state.abortController = controller;
+  streamingCtx = { convId: conv.id };
+  renderChat();
+  renderSendButton();
+
+  let raf = null;
+  const schedule = () => {
+    if (!raf) raf = requestAnimationFrame(() => { raf = null; updateStreamingView(); });
+  };
+
+  try{
+    const res = await fetch(OPENROUTER_URL, {
+      method:'POST',
+      headers:{
+        'Authorization':'Bearer '+key,
+        'Content-Type':'application/json',
+        'HTTP-Referer': location.origin,
+        'X-Title':'Karma Journal'
+      },
+      body: bodyStr,
+      signal: controller.signal
+    });
+    if (!res.ok){
+      let detail = '';
+      try{ const j = await res.json(); detail = (j.error && j.error.message) || ''; }catch(e){}
+      if (res.status === 401) throw new Error('کلید OpenRouter نامعتبر است (۴۰۱).');
+      if (res.status === 429) throw new Error('محدودیت نرخ درخواست (۴۲۹). کمی بعد تلاش کنید.');
+      throw new Error('خطای سرور (' + res.status + ')' + (detail ? ': ' + detail : ''));
+    }
+    if (!res.body){
+      const text = await res.text();
+      msg.content = text;
+    } else {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      let finished = false;
+      while (!finished){
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream:true });
+        let idx;
+        while ((idx = buf.indexOf('\n')) >= 0){
+          const line = buf.slice(0, idx).replace(/\r$/, '');
+          buf = buf.slice(idx + 1);
+          if (!line.startsWith('data:')) continue;
+          const data = line.slice(5).trim();
+          if (data === '[DONE]'){ finished = true; break; }
+          try{
+            const j = JSON.parse(data);
+            const delta = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+            if (delta){ msg.content += delta; schedule(); }
+          }catch(e){}
+        }
+      }
+    }
+  }catch(e){
+    if (e && e.name === 'AbortError'){
+      msg.content += CUT_MARK;
+      msg.cutoff = true;
+    } else {
+      msg.content += (msg.content ? '\n\n' : '') + '⚠️ ' + (e.message || 'خطا');
+      msg.error = true;
+    }
+  }finally{
+    state.sending = false;
+    state.abortController = null;
+    streamingCtx = null;
+    conv.updatedAt = Date.now();
+    saveConvs();
+    renderChat();
+    renderSendButton();
+  }
+}
+function updateStreamingView(){
+  if (!streamingCtx) return;
+  if (state.activeId !== streamingCtx.convId) return;
+  const conv = activeConv();
+  if (!conv) return;
+  const last = conv.messages[conv.messages.length-1];
+  if (!last || last.role !== 'assistant') return;
+  const els = $$('#messages .msg.assistant');
+  const el = els[els.length-1];
+  if (!el) return;
+  const bodyEl = el.querySelector('.msg-body');
+  if (bodyEl){
+    bodyEl.innerHTML = renderMarkdown(last.content, true) + '<span class="caret"></span>';
+  }
+  const pre = el.querySelector('.raw pre');
+  if (pre) pre.textContent = last.content;
+}
+function renderSendButton(){
+  const btn = $('#sendBtn');
+  if (!btn) return;
+  if (state.sending){
+    btn.textContent = 'توقف';
+    btn.classList.add('danger');
+    btn.onclick = () => { if (state.abortController) state.abortController.abort(); };
+  } else {
+    btn.textContent = 'ارسال';
+    btn.classList.remove('danger');
+    btn.onclick = onSendClick;
+  }
+}
+function onSendClick(){
+  const conv = activeConv();
+  if (!conv){ toast('گفتگویی فعال نیست.'); return; }
+  if (!conv.locked){ toast('ابتدا تحلیل اولیه را کامل کنید.'); return; }
+  const input = $('#msgInput');
+  const text = input.value.trim();
+  if (!text){ return; }
+  input.value = '';
+  conv.messages.push({ role:'user', content: text });
+  capMessages(conv);
+  conv.updatedAt = Date.now();
+  saveConvs();
+  sendToAI(conv);
+}
+function restartConv(id){
+  state.convs = state.convs.filter(c => c.id !== id);
+  if (state.activeId === id) state.activeId = null;
+  saveConvs();
+  renderChat();
+  toast('گفتگو و قفل مدلش پاک شد.');
+}
+
+/* ============================================================
+   رندر گفتگو
+   ============================================================ */
+function renderChat(){
+  const listEl = $('#convList');
+  listEl.innerHTML = '';
+  const sorted = [...state.convs].sort((a,b) => (b.updatedAt||0) - (a.updatedAt||0));
+  for (const c of sorted){
+    const item = document.createElement('button');
+    item.className = 'conv-item' + (state.activeId === c.id ? ' active' : '');
+    item.innerHTML = '<span class="conv-word">' + escapeHtml(c.word) + '</span>' +
+      '<span class="conv-meta">' + faNum(c.messages.length) + ' پیام · ' + escapeHtml(c.model || '—') + '</span>';
+    item.onclick = () => {
+      if (state.sending && state.activeId !== c.id){
+        toast('تا پایان پاسخ فعلی صبر کنید.');
+        return;
+      }
+      setActiveConv(c.id);
+      renderChat();
+    };
+    listEl.appendChild(item);
+  }
+
+  const conv = activeConv();
+  const header = $('#chatHeader');
+  const msgsEl = $('#messages');
+  const composer = $('#composer');
+  const requestBox = $('#requestBox');
+
+  if (!conv){
+    header.innerHTML = '<span class="muted">واژه‌ای را از بند امروز انتخاب کنید.</span>';
+    msgsEl.innerHTML = '<div class="empty">برای شروع، از تب «دفتر امروز» یک واژه را انتخاب و روی «تحلیل و گفتگو» بزنید.</div>';
+    composer.hidden = true;
+    requestBox.hidden = true;
+    return;
+  }
+  composer.hidden = false;
+  header.innerHTML = `
+    <div>
+      <div class="chat-title">واژه: <strong>${escapeHtml(conv.word)}</strong></div>
+      <div class="chat-sub">${conv.locked ? 'مدل قفل‌شده: ' + escapeHtml(conv.model) : 'مدل: ' + escapeHtml(conv.model || '—')}</div>
+    </div>
+    <div class="chat-actions">
+      <button id="restartBtn" class="small danger">شروع مجدد</button>
+    </div>`;
+  $('#restartBtn').onclick = () => restartConv(conv.id);
+
+  msgsEl.innerHTML = '';
+  conv.messages.forEach((m, i) => {
+    if (m.role === 'system') return;
+    msgsEl.appendChild(renderMessageEl(m, i === conv.messages.length-1));
+  });
+  msgsEl.scrollTop = msgsEl.scrollHeight;
+  renderSendButton();
+  renderRequestBox();
+}
+function renderMessageEl(m, isLast){
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + m.role;
+  if (m.role === 'user'){
+    wrap.innerHTML = '<div class="msg-role">شما</div>' +
+      '<div class="msg-body">' + renderMarkdown(m.content, false) + '</div>';
+    return wrap;
+  }
+  const streaming = isLast && state.sending && !m.error && !m.cutoff;
+  wrap.innerHTML =
+    '<div class="msg-role">دستیار <span class="model-badge">' + escapeHtml(m.model || '') + '</span></div>' +
+    '<div class="msg-body">' + renderMarkdown(m.content || '', streaming) + (streaming ? '<span class="caret"></span>' : '') + '</div>' +
+    '<details class="raw"><summary>متن خام</summary><pre>' + escapeHtml(m.content || '') + '</pre></details>';
+  return wrap;
+}
+function renderRequestBox(){
+  const box = $('#requestBox');
+  const pre = $('#requestPre');
+  if (!state.lastRequest){ box.hidden = true; return; }
+  box.hidden = false;
+  pre.textContent = state.lastRequest.bodyStr;
+}
+
+/* ============================================================
+   تب‌ها
+   ============================================================ */
+function switchTab(name){
+  state.tab = name;
+  $$('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  $('#tab-journal').hidden = name !== 'journal';
+  $('#tab-chat').hidden = name !== 'chat';
+  $('#tab-settings').hidden = name !== 'settings';
+  if (name === 'chat') renderChat();
+}
+function bindTabs(){
+  $$('nav button').forEach(b => {
+    b.onclick = () => switchTab(b.dataset.tab);
+  });
+}
+
+/* ============================================================
+   تنظیمات
+   ============================================================ */
+function renderSettings(){
+  $('#sbUrl').value = lsGet(LS.SB_URL, DEFAULT_SB_URL);
+  $('#sbKey').value = lsGet(LS.SB_KEY, DEFAULT_SB_KEY);
+  $('#aiKey').value = lsGet(LS.AI_KEY, '');
+  $('#aiModel').value = lsGet(LS.AI_MODEL, DEFAULT_MODEL);
+  $('#ghToken').value = lsGet(LS.GH_TOKEN, '');
+  $('#ghRepo').value = lsGet(LS.GH_REPO, '');
+  $('#ghPath').value = lsGet(LS.GH_PATH, 'dictionary.json');
+  $('#ghBranch').value = lsGet(LS.GH_BRANCH, 'main');
+}
+function bindSettings(){
+  $('#saveSb').onclick = () => {
+    persist(LS.SB_URL, $('#sbUrl').value.trim());
+    persist(LS.SB_KEY, $('#sbKey').value.trim());
+    initSupabase();
+    renderAuth();
+    toast('تنظیمات Supabase ذخیره شد.');
+    if (state.sb && state.session) loadKarma();
+  };
+  $('#saveAi').onclick = () => {
+    persist(LS.AI_KEY, $('#aiKey').value.trim());
+    const m = $('#aiModel').value.trim() || DEFAULT_MODEL;
+    persist(LS.AI_MODEL, m);
+    toast('تنظیمات OpenRouter ذخیره شد.');
+  };
+  $('#saveGh').onclick = () => {
+    persist(LS.GH_TOKEN, $('#ghToken').value.trim());
+    persist(LS.GH_REPO, $('#ghRepo').value.trim());
+    persist(LS.GH_PATH, $('#ghPath').value.trim() || 'dictionary.json');
+    persist(LS.GH_BRANCH, $('#ghBranch').value.trim() || 'main');
+    toast('تنظیمات GitHub ذخیره شد.');
+  };
+  $('#pushGh').onclick = async () => {
+    try{
+      await pushDictToGitHub();
+      toast('واژه‌نامه با موفقیت به GitHub ارسال شد.');
+    }catch(e){
+      toast('ارسال ناموفق: ' + e.message);
+    }
+  };
+  $('#clearConvs').onclick = () => {
+    if (!confirm('همهٔ گفتگوها پاک شوند؟')) return;
+    state.convs = [];
+    state.activeId = null;
+    saveConvs();
+    renderChat();
+    toast('گفتگوها پاک شدند.');
+  };
+  $('#clearAll').onclick = () => {
+    if (!confirm('همهٔ داده‌های محلی (کلیدها، گفتگوها، واژه‌نامهٔ اصلاحی) پاک شوند؟')) return;
+    Object.values(LS).forEach(k => { try{ localStorage.removeItem(k); }catch(e){} });
+    state.convs = []; state.activeId = null; state.session = null; state.entries = []; state.streak = 0;
+    state.lastRequest = null; state.selectedWord = null;
+    initSupabase();
+    renderAuth(); renderSettings(); renderChat(); renderStats(); renderClauseCard(); renderWordPanel();
+    toast('داده‌های محلی پاک شدند.');
+  };
+}
+
+/* ============================================================
+   راه‌اندازی
+   ============================================================ */
+async function init(){
+  bindTabs();
+  bindSettings();
+
+  loadConvs();
+  renderClauseCard();
+  renderWordPanel();
+  renderChat();
+  renderSettings();
+  updateDateLine();
+
+  initSupabase();
+  renderAuth();
+
+  $('#levelSel').onchange = updateScoreOptions;
+  updateScoreOptions();
+  $('#entryForm').onsubmit = submitEntry;
+  $('#sendBtn').onclick = onSendClick;
+  $('#msgInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)){ e.preventDefault(); onSendClick(); }
+  });
+
+  if (state.sb){
+    try{
+      const { data } = await state.sb.auth.getSession();
+      state.session = data.session;
+    }catch(e){ state.session = null; }
+    renderAuth();
+    if (state.session) await loadKarma();
+  }
+  renderStats();
+  setInterval(updateDateLine, 60000);
+}
+
+document.addEventListener('DOMContentLoaded', init);
+})();
+</script>
+</body>
+</html>
