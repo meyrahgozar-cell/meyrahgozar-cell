@@ -34,7 +34,7 @@ const state = {
     repo: 'meyrahgozar-cell',
     token: '',
     path: '',
-    branch: 'master',
+    branch: 'main',
     connected: false,
     items: [],
     query: '',
@@ -54,13 +54,14 @@ let viewIndex = new Map();
 let lastDeletion = null;
 let pathCache = null;
 let pendingPath = null;
+let packState = null;
 
 const selection = new Set();
 
 /* ── DOM references ────────────────────────────────────────── */
 const sidebar = $('sidebar'), scrim = $('scrim');
 const repoInput = $('repo'), tokenInput = $('token'), statusEl = $('status');
-const connectBtn = $('connectBtn'), disconnectBtn = $('disconnectBtn'), tokenToggle = $('tokenToggle');
+const connectBtn = $('connectBtn'), reconnectBtn = $('reconnectBtn'), tokenToggle = $('tokenToggle');
 const repoCard = $('repoCard'), repoIcon = $('repoIcon'), repoName = $('repoName'), repoMeta = $('repoMeta'), repoLink = $('repoLink');
 const branchWrap = $('branchWrap'), branchSelect = $('branchSelect'), branchLabel = $('branchLabel');
 const pathEl = $('path'), jumpInput = $('jumpInput');
@@ -347,12 +348,12 @@ async function connect() {
 
     try {
         const info = await api('GET', '');
-        state.branch = info.default_branch || 'master';
+        state.branch = info.default_branch || 'main';
         state.connected = true;
         store.rawSet('fm_token', token);
         store.rawSet('fm_repo', repoVal);
         document.body.dataset.connected = 'true';
-        disconnectBtn.hidden = false;
+        reconnectBtn.hidden = false;
         tokenInput.value = token;
 
         setStatus(`✓ Connected: ${info.full_name}`, 'ok');
@@ -409,9 +410,10 @@ function disconnect() {
     selection.clear();
     clipboard = null;
     store.rawSet('fm_token', '');
+    if ($('packOverlay').classList.contains('open')) closePackOverlay();
     tokenInput.value = '';
     document.body.dataset.connected = 'false';
-    disconnectBtn.hidden = true;
+    reconnectBtn.hidden = true;
     setStatus('Not connected');
     renderRepoCard();
     renderCrumbs();
@@ -649,6 +651,7 @@ function quickActions(item, context) {
     html += button('download', '⬇', isDir ? 'Download folder as .zip' : 'Download file');
     html += button('replace', '🔄', isDir ? 'Replace folder contents' : 'Replace file');
     html += button('newtab', '🌐', isDir ? 'Open live folder on the site' : 'Open live page on the site');
+    if (isDir) html += button('structure', '🗂', 'Show folder structure');
     if (!isDir && isTextFile(item.name)) html += button('copy', '📋', 'Copy file contents', ' copy');
     html += button('menu', '⋯', 'More actions', ' kebab');
     wrap.innerHTML = html;
@@ -941,6 +944,7 @@ function previewKind(name) {
     if (PREVIEW.pdf.test(name)) return 'pdf';
     if (PREVIEW.audio.test(name)) return 'audio';
     if (PREVIEW.video.test(name)) return 'video';
+    if (isTextFile(name)) return 'text';
     return null;
 }
 
@@ -974,6 +978,10 @@ function showContextMenu(x, y, item, node) {
     contextMenu.querySelectorAll('[data-file-only]').forEach(el => { el.hidden = !hasItem || isDir || isMulti; });
     contextMenu.querySelectorAll('[data-single-only]').forEach(el => { el.hidden = !hasItem || isMulti; });
     contextMenu.querySelectorAll('[data-clipboard-only]').forEach(el => { el.hidden = !clipboard; });
+    
+    const exportBtn = contextMenu.querySelector('[data-action="exportPack"]');
+    if (exportBtn) exportBtn.hidden = !hasItem || !isDir || isMulti;
+
     const previewEl = contextMenu.querySelector('[data-action="preview"]');
     if (previewEl) previewEl.hidden = !canPreview;
 
@@ -1038,6 +1046,9 @@ async function runAction(action, item) {
         case 'open':
             if (!item) return;
             if (isDir) navigate(item.path); else openFile(item);
+            break;
+        case 'exportPack':
+            if (isDir) await startPackExport(item);
             break;
         case 'preview':
             if (item) previewItem(item);
@@ -1447,33 +1458,21 @@ async function duplicateItem(item) {
 }
 
 /* ── open in a new tab / copy contents ────────────────────── */
-/** Base URL of the published GitHub Pages site for the current repo. */
 function getPagesBase() {
-    // User / organization site: the repository itself is named owner.github.io
     if (state.repo === `${state.owner}.github.io` || state.repo.endsWith('.github.io')) {
         return `https://${state.repo.replace(/\/+$/, '')}`;
     }
-    // Project site
     return `https://${state.owner}.github.io/${state.repo}`;
 }
 
-/** Live Pages URL for a file or folder (what visitors actually see). */
 function pagesUrlFor(item) {
     const base = getPagesBase().replace(/\/+$/, '');
     if (!item || !item.path) return base + '/';
     const clean = String(item.path).replace(/^\/+/, '').replace(/\/+$/, '');
-    // Folders get a trailing slash so Pages can serve index.html if present
     if (item.type === 'dir') return `${base}/${clean}/`;
     return `${base}/${clean}`;
 }
 
-/**
- * Open the live GitHub Pages URL of the file or folder in a new browser tab.
- * Examples (for meyrahgozar-cell/meyrahgozar-cell):
- *   file.html          → https://meyrahgozar-cell.github.io/file.html
- *   folder/image.png   → https://meyrahgozar-cell.github.io/folder/image.png
- *   folder/            → https://meyrahgozar-cell.github.io/folder/
- */
 function openInNewTab(item) {
     if (!item) return;
     try {
@@ -1555,7 +1554,6 @@ async function fetchDate(job) {
             : null;
         dateCache.set(job.key, iso);
         if (job.node.isConnected) applyDate(job.node, iso);
-        // If the user is sorting by date, re-order once this batch of dates settles
         if ((prefs.sort === 'date-asc' || prefs.sort === 'date-desc') && dateQueue.length === 0 && dateActive <= 1) {
             scheduleDateResort();
         }
@@ -1563,7 +1561,6 @@ async function fetchDate(job) {
         if (err.status === 403 || err.status === 429) {
             dateStopped = true;
             dateQueue.length = 0;
-            // Mark remaining visible dates so the user knows why they stayed empty
             document.querySelectorAll('.r-date').forEach(node => {
                 if (node.textContent === '—' || node.title.includes('Loading')) {
                     node.textContent = '—';
@@ -1641,6 +1638,189 @@ async function downloadFolder(item) {
         flashStatus(`Downloaded ${item.name || state.repo}.zip (${plural(blobs.length, 'file')})`, 'ok');
     } catch (err) {
         toast('Folder download failed: ' + err.message, 'err');
+    }
+}
+
+
+/* ── folder structure preview ──────────────────────────────── */
+async function showFolderStructure(folderItem) {
+    if (!folderItem || folderItem.type !== 'dir') return;
+
+    setStatus(`Loading structure of “${folderItem.name}”…`, 'loading');
+    try {
+        const entries = await getRepoTree();
+        const prefix = folderItem.path ? folderItem.path + '/' : '';
+        const children = entries
+            .filter(e => e.path.startsWith(prefix) && e.path !== folderItem.path)
+            .map(e => ({
+                path: e.path,
+                rel: e.path.slice(prefix.length),
+                type: e.type,
+                size: e.size || 0
+            }))
+            .filter(e => e.rel);
+
+        if (!children.length) {
+            toast(`“${folderItem.name}” is empty`, 'info');
+            flashStatus('Empty folder', 'ok');
+            return;
+        }
+
+        // Build nested tree
+        const root = { name: folderItem.name, path: folderItem.path, type: 'tree', children: {} };
+        for (const c of children) {
+            const parts = c.rel.split('/');
+            let node = root;
+            for (let i = 0; i < parts.length; i++) {
+                const part = parts[i];
+                const isLast = i === parts.length - 1;
+                if (!node.children[part]) {
+                    node.children[part] = {
+                        name: part,
+                        path: (node.path ? node.path + '/' : '') + part,
+                        type: isLast ? c.type : 'tree',
+                        size: isLast ? c.size : 0,
+                        children: {}
+                    };
+                }
+                node = node.children[part];
+            }
+        }
+
+        function renderNode(node, depth) {
+            const indent = '  '.repeat(depth);
+            const icon = node.type === 'tree' ? '📁' : getFileIcon(node.name, false);
+            const size = node.type === 'blob' ? `  (${formatSize(node.size)})` : '';
+            let out = `${indent}${icon} ${node.name}${size}\n`;
+            const kids = Object.values(node.children).sort((a, b) => {
+                if (a.type !== b.type) return a.type === 'tree' ? -1 : 1;
+                return a.name.localeCompare(b.name);
+            });
+            for (const k of kids) out += renderNode(k, depth + 1);
+            return out;
+        }
+
+        const treeText = renderNode(root, 0);
+        const fileCount = children.filter(c => c.type === 'blob').length;
+        const dirCount  = children.filter(c => c.type === 'tree').length;
+
+        // Remove any previous panel
+        const old = document.getElementById('structurePanel');
+        if (old) old.remove();
+
+        // Build a proper centered modal card
+        const panel = document.createElement('div');
+        panel.id = 'structurePanel';
+        panel.className = 'structure-overlay';
+        panel.innerHTML = `
+            <div class="structure-card" role="dialog" aria-modal="true" aria-labelledby="structureTitle">
+                <div class="structure-card__head">
+                    <strong id="structureTitle">Structure · ${escapeHtml(folderItem.name)}</strong>
+                    <div class="structure-card__actions">
+                        <button type="button" id="structureCopy" class="btn ghost sm">Copy</button>
+                        <button type="button" id="structureClose" class="btn ghost sm">Close</button>
+                    </div>
+                </div>
+                <pre id="structureBody" class="structure-card__body"></pre>
+                <div class="structure-card__foot">${dirCount} folder${dirCount === 1 ? '' : 's'} · ${fileCount} file${fileCount === 1 ? '' : 's'}</div>
+            </div>`;
+        document.body.appendChild(panel);
+
+        // Inject styles once
+        if (!document.getElementById('structurePanelStyle')) {
+            const style = document.createElement('style');
+            style.id = 'structurePanelStyle';
+            style.textContent = `
+                .structure-overlay {
+                    position: fixed;
+                    inset: 0;
+                    z-index: 10000;
+                    background: rgba(0,0,0,.62);
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 16px;
+                    box-sizing: border-box;
+                }
+                .structure-card {
+                    display: flex;
+                    flex-direction: column;
+                    width: min(720px, 100%);
+                    max-height: min(80vh, 640px);
+                    background: #0b0b14;
+                    color: #ecebff;
+                    border: 1px solid rgba(255,255,255,.10);
+                    border-radius: 14px;
+                    box-shadow: 0 24px 64px rgba(0,0,0,.55);
+                    overflow: hidden;
+                }
+                .structure-card__head {
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    gap: 12px;
+                    padding: 12px 14px;
+                    border-bottom: 1px solid rgba(255,255,255,.08);
+                    flex-shrink: 0;
+                }
+                .structure-card__head strong {
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
+                }
+                .structure-card__actions {
+                    display: flex;
+                    gap: 6px;
+                    flex-shrink: 0;
+                }
+                .structure-card__body {
+                    margin: 0;
+                    padding: 14px 16px;
+                    overflow: auto;
+                    flex: 1 1 auto;
+                    font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                    white-space: pre;
+                    background: #08080f;
+                    color: #d8d7f0;
+                    -webkit-overflow-scrolling: touch;
+                }
+                .structure-card__foot {
+                    padding: 10px 14px;
+                    border-top: 1px solid rgba(255,255,255,.08);
+                    font-size: 12px;
+                    color: rgba(236,235,255,.55);
+                    flex-shrink: 0;
+                }
+                @media (max-width: 480px) {
+                    .structure-overlay { padding: 10px; align-items: flex-end; }
+                    .structure-card { max-height: 85vh; border-radius: 14px 14px 0 0; width: 100%; }
+                }
+            `;
+            document.head.appendChild(style);
+        }
+
+        const bodyEl = panel.querySelector('#structureBody');
+        bodyEl.textContent = treeText;
+
+        const close = () => panel.remove();
+        panel.addEventListener('click', e => { if (e.target === panel) close(); });
+        panel.querySelector('#structureClose').addEventListener('click', close);
+        panel.querySelector('#structureCopy').addEventListener('click', () => {
+            navigator.clipboard.writeText(treeText).then(
+                () => toast('Structure copied', 'ok'),
+                () => toast('Copy failed', 'err')
+            );
+        });
+
+        // Escape key
+        const onKey = e => { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', onKey); } };
+        document.addEventListener('keydown', onKey);
+
+        flashStatus(`Structure of “${folderItem.name}”`, 'ok');
+    } catch (err) {
+        toast('Could not load structure: ' + (err.message || err), 'err');
     }
 }
 
@@ -1868,6 +2048,24 @@ function xhrPut(path, body, u, onProgress) {
     });
 }
 
+async function postBlobWithRetry(contentBase64, log, label, maxAttempts = 4) {
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+            return await api('POST', '/git/blobs', { content: contentBase64, encoding: 'base64' });
+        } catch (err) {
+            lastErr = err;
+            const status = err.status || 0;
+            const retryable = !status || status === 408 || status === 429 || status >= 500;
+            if (!retryable || attempt === maxAttempts) throw err;
+            const wait = Math.min(8000, 600 * Math.pow(2, attempt - 1)) + Math.floor(Math.random() * 400);
+            if (log) log('retry %d/%d for %s after %dms (%s)', attempt, maxAttempts, label, wait, err.message);
+            await new Promise(r => setTimeout(r, wait));
+        }
+    }
+    throw lastErr;
+}
+
 async function uploadZipExtract(u) {
     const plan = u.plan;
     const cancelled = () => Object.assign(new Error('Cancelled'), { cancelled: true });
@@ -1876,12 +2074,22 @@ async function uploadZipExtract(u) {
         console.log(`[zip-extract] ${u.file.name}: ${msg}`, ...args);
     };
 
+    if (!u.resume) u.resume = { blobs: {}, keepZipSha: null, pairs: null };
+
     try {
         if (typeof JSZip === 'undefined') throw new Error('Zip library failed to load');
         setUpload(u, 'preparing');
-        u.custom = { msg: 'Reading archive…', pct: '', size: formatSize(u.file.size) };
+
+        const already = Object.keys(u.resume.blobs).length + (u.resume.keepZipSha ? 1 : 0);
+        const isResume = already > 0;
+        u.custom = {
+            msg: isResume ? `Resuming from ${already}/${total}…` : 'Reading archive…',
+            pct: isResume ? Math.floor((already / total) * 100) + '%' : '',
+            size: formatSize(u.file.size),
+        };
         renderUploadRow(u);
-        log('preparing — reading archive (%s)', formatSize(u.file.size));
+        log(isResume ? 'resuming — %d blobs already uploaded' : 'preparing — reading archive (%s)',
+            isResume ? already : formatSize(u.file.size));
 
         let zip;
         try { zip = await JSZip.loadAsync(u.file); }
@@ -1889,14 +2097,19 @@ async function uploadZipExtract(u) {
         if (u.cancelled) throw cancelled();
 
         const existing = plan.existing || new Set();
-        const pairs = plan.files
-            .map(rel => ({ rel, entry: zip.file(rel) }))
-            .filter(pair => pair.entry)
-            .map(pair => ({ ...pair, dest: zipDestination(plan, pair.rel) }))
-            .filter(pair => !(plan.conflict === 'skip' && existing.has(pair.dest)));
+        let pairs = u.resume.pairs;
+        if (!pairs) {
+            pairs = plan.files
+                .map(rel => ({ rel, entry: zip.file(rel) }))
+                .filter(pair => pair.entry)
+                .map(pair => ({ rel: pair.rel, dest: zipDestination(plan, pair.rel) }))
+                .filter(pair => !(plan.conflict === 'skip' && existing.has(pair.dest)));
+            u.resume.pairs = pairs.map(p => ({ rel: p.rel, dest: p.dest }));
+            pairs = u.resume.pairs;
+        }
 
-        log('plan ready — %d of %d selected files will be uploaded (keepZip=%s, conflict=%s, baseDir=%s)',
-            pairs.length, plan.files.length, !!plan.keepZip, plan.conflict || 'overwrite', plan.baseDir || '/');
+        log('plan ready — %d of %d selected files will be uploaded (keepZip=%s, conflict=%s, baseDir=%s, resumed=%d)',
+            pairs.length, plan.files.length, !!plan.keepZip, plan.conflict || 'overwrite', plan.baseDir || '/', already);
 
         if (!pairs.length && !plan.keepZip) {
             u.custom = { msg: 'Everything was skipped', pct: '100%', size: formatSize(u.file.size) };
@@ -1914,22 +2127,51 @@ async function uploadZipExtract(u) {
         const baseTree = headCommit.tree.sha;
         const treeEntries = [];
         let done = 0;
-        let uploadedBytes = 0;
-
-        setUpload(u, 'uploading');
-        log('starting blob uploads against tree %s', baseTree);
 
         for (const pair of pairs) {
+            const sha = u.resume.blobs[pair.dest];
+            if (sha) {
+                treeEntries.push({ path: pair.dest, mode: '100644', type: 'blob', sha });
+                done++;
+            }
+        }
+        if (plan.keepZip && u.resume.keepZipSha) {
+            treeEntries.push({
+                path: joinPath(plan.baseDir, u.file.name),
+                mode: '100644', type: 'blob', sha: u.resume.keepZipSha,
+            });
+            done++;
+        }
+
+        setUpload(u, 'uploading');
+        log('starting blob uploads against tree %s (%d already done)', baseTree, done);
+
+        for (const pair of pairs) {
+            if (u.resume.blobs[pair.dest]) continue;
             if (u.cancelled) throw cancelled();
-            const base64 = await pair.entry.async('base64');
-            const entrySize = pair.entry._data ? pair.entry._data.uncompressedSize : 0;
-            const blob = await api('POST', '/git/blobs', { content: base64, encoding: 'base64' });
+
+            const entry = zip.file(pair.rel);
+            if (!entry) {
+                log('missing entry in zip: %s — skipping', pair.rel);
+                continue;
+            }
+
+            u.custom = {
+                msg: `${isResume || done ? 'Resuming' : 'Extracting'} ${done + 1}/${pairs.length} · ${pair.rel} → ${pair.dest}`,
+                pct: Math.floor(((done) / total) * 100) + '%',
+                size: formatSize(u.file.size),
+            };
+            renderUploadRow(u);
+            renderUploadSummary();
+
+            const base64 = await entry.async('base64');
+            const blob = await postBlobWithRetry(base64, log, pair.rel);
+            u.resume.blobs[pair.dest] = blob.sha;
             treeEntries.push({ path: pair.dest, mode: '100644', type: 'blob', sha: blob.sha });
             done++;
-            uploadedBytes += entrySize || 0;
             u.fraction = done / total;
             u.custom = {
-                msg: `Extracting ${done}/${pairs.length} · ${pair.rel} → ${pair.dest}`,
+                msg: `${isResume || done > 1 ? 'Resuming' : 'Extracting'} ${done}/${pairs.length} · ${pair.rel} → ${pair.dest}`,
                 pct: Math.floor((done / total) * 100) + '%',
                 size: formatSize(u.file.size),
             };
@@ -1938,23 +2180,21 @@ async function uploadZipExtract(u) {
             log('blob %d/%d  %s → %s  (sha %s)', done, pairs.length, pair.rel, pair.dest, blob.sha.slice(0, 7));
         }
 
-        if (plan.keepZip) {
+        if (plan.keepZip && !u.resume.keepZipSha) {
             if (u.cancelled) throw cancelled();
-            const base64 = await fileToBase64(u.file);
-            const blob = await api('POST', '/git/blobs', { content: base64, encoding: 'base64' });
-            const zipDest = joinPath(plan.baseDir, u.file.name);
-            treeEntries.push({
-                path: zipDest,
-                mode: '100644', type: 'blob', sha: blob.sha,
-            });
-            done++;
-            u.fraction = done / total;
             u.custom = {
                 msg: `Keeping archive · ${u.file.name}`,
                 pct: Math.floor((done / total) * 100) + '%',
                 size: formatSize(u.file.size),
             };
             renderUploadRow(u);
+            const base64 = await fileToBase64(u.file);
+            const blob = await postBlobWithRetry(base64, log, u.file.name);
+            const zipDest = joinPath(plan.baseDir, u.file.name);
+            u.resume.keepZipSha = blob.sha;
+            treeEntries.push({ path: zipDest, mode: '100644', type: 'blob', sha: blob.sha });
+            done++;
+            u.fraction = done / total;
             log('kept original zip as %s (sha %s)', zipDest, blob.sha.slice(0, 7));
         }
 
@@ -1962,17 +2202,39 @@ async function uploadZipExtract(u) {
         setUpload(u, 'committing');
         log('creating tree with %d entries and committing', treeEntries.length);
 
-        const newTree = await api('POST', '/git/trees', { base_tree: baseTree, tree: treeEntries });
-        const commit = await api('POST', '/git/commits', {
-            message: `Extract ${u.file.name} (${pairs.length} file${pairs.length === 1 ? '' : 's'})`,
-            tree: newTree.sha,
-            parents: [headSha],
-        });
-        await api('PATCH', `/git/refs/heads/${enc(state.branch)}`, { sha: commit.sha });
-        invalidateTree();
+        let commit = null;
+        let lastCommitErr = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+                const freshRef = await api('GET', `/git/ref/heads/${enc(state.branch)}`);
+                const freshHead = freshRef.object.sha;
+                const freshCommit = await api('GET', `/git/commits/${freshHead}`);
+                const freshTree = freshCommit.tree.sha;
+                const newTree = await api('POST', '/git/trees', { base_tree: freshTree, tree: treeEntries });
+                commit = await api('POST', '/git/commits', {
+                    message: `Extract ${u.file.name} (${pairs.length} file${pairs.length === 1 ? '' : 's'})`,
+                    tree: newTree.sha,
+                    parents: [freshHead],
+                });
+                await api('PATCH', `/git/refs/heads/${enc(state.branch)}`, { sha: commit.sha });
+                lastCommitErr = null;
+                break;
+            } catch (err) {
+                lastCommitErr = err;
+                const status = err.status || 0;
+                const retryable = !status || status === 408 || status === 429 || status >= 500 || status === 409;
+                if (!retryable || attempt === 3) throw err;
+                const wait = 800 * attempt;
+                log('commit attempt %d failed (%s) — retrying in %dms', attempt, err.message, wait);
+                await new Promise(r => setTimeout(r, wait));
+            }
+        }
+        if (lastCommitErr) throw lastCommitErr;
 
+        invalidateTree();
         u.fraction = 1;
         delete u.custom;
+        u.resume = null;
         setUpload(u, 'done');
         log('done — commit %s on %s', commit.sha.slice(0, 7), state.branch);
     } catch (err) {
@@ -1982,7 +2244,14 @@ async function uploadZipExtract(u) {
             log('cancelled by user');
         } else {
             console.error('[zip-extract] error:', err);
-            u.error = err.message;
+            const saved = u.resume ? Object.keys(u.resume.blobs || {}).length : 0;
+            u.error = saved
+                ? `${err.message} · ${saved} file${saved === 1 ? '' : 's'} saved — resume available`
+                : err.message;
+            if (u.resume && total > 0) {
+                const done = Object.keys(u.resume.blobs).length + (u.resume.keepZipSha ? 1 : 0);
+                u.fraction = done / total;
+            }
             setUpload(u, 'error');
         }
     }
@@ -1990,7 +2259,10 @@ async function uploadZipExtract(u) {
 
 function zipDestination(plan, relPath) {
     let rel = relPath;
-    if (plan.stripPrefix && rel.startsWith(plan.stripPrefix + '/')) rel = rel.slice(plan.stripPrefix.length + 1);
+    const prefix = plan.stripPrefix || '';
+    if (prefix && (rel === prefix || rel.startsWith(prefix + '/'))) {
+        rel = rel === prefix ? '' : rel.slice(prefix.length + 1);
+    }
     if (plan.flatten) rel = rel.split('/').pop();
     return joinPath(plan.baseDir, rel);
 }
@@ -2019,12 +2291,14 @@ function buildUploadRow(u) {
             <div class="up-track"><i></i></div>
             <div class="up-line up-meta"><span class="up-st"></span><span class="up-sz"></span></div>
         </div>
+        <button type="button" class="up-resume" title="Resume from last successful file" hidden>Resume</button>
         <button type="button" class="up-x" title="Cancel this upload">✕</button>`;
     row.querySelector('.up-ico').textContent = u.plan && u.plan.mode === 'extract' ? '📦' : getFileIcon(u.file.name, false);
     const name = row.querySelector('.up-name');
     name.textContent = u.rel ? u.rel : u.file.name;
     name.title = u.rel || u.file.name;
     row.querySelector('.up-x').onclick = () => cancelUpload(u);
+    row.querySelector('.up-resume').onclick = () => resumeUpload(u);
     return {
         row,
         bar: row.querySelector('.up-track i'),
@@ -2033,6 +2307,7 @@ function buildUploadRow(u) {
         sz: row.querySelector('.up-sz'),
         targetLine: row.querySelector('.up-target-line'),
         target: row.querySelector('.up-target'),
+        resumeBtn: row.querySelector('.up-resume'),
     };
 }
 
@@ -2051,6 +2326,9 @@ function renderUploadRow(u) {
     } else {
         r.targetLine.classList.remove('show');
     }
+
+    const canResume = u.status === 'error' && !u.cancelled;
+    if (r.resumeBtn) r.resumeBtn.hidden = !canResume;
 
     if (u.custom) {
         r.pct.textContent = u.custom.pct || '';
@@ -2084,6 +2362,19 @@ function renderUploadRow(u) {
     r.pct.textContent = pct;
     r.st.textContent = label;
     r.st.title = label;
+}
+
+function resumeUpload(u) {
+    if (!u || u.status !== 'error') return;
+    u.error = '';
+    u.cancelled = false;
+    if (!(u.plan && u.plan.mode === 'extract' && u.resume)) {
+        u.fraction = 0;
+        u.resume = null;
+    }
+    setUpload(u, 'queued');
+    upPanel.classList.add('show');
+    if (!pumping) pump();
 }
 
 function planSummary(plan) {
@@ -2151,8 +2442,11 @@ function retryFailed() {
     if (!failed.length) return;
     failed.forEach(u => {
         u.error = '';
-        u.fraction = 0;
         u.cancelled = false;
+        if (!(u.plan && u.plan.mode === 'extract' && u.resume && Object.keys(u.resume.blobs || {}).length)) {
+            u.fraction = 0;
+            u.resume = null;
+        }
         setUpload(u, 'queued');
     });
     upPanel.classList.add('show');
@@ -2167,7 +2461,8 @@ function openZipWizard(file) {
         const st = {
             file, resolve, entries: [], byPath: new Map(), root: null,
             selected: new Set(), expanded: new Set(), existing: new Set(),
-            stripPrefix: '', busy: true,
+            status: new Map(), // path → 'new' | 'same' | 'changed'
+            stripPrefix: '', busy: true, diffSeq: 0,
         };
         zipState = st;
 
@@ -2175,7 +2470,7 @@ function openZipWizard(file) {
         $('zipSubtitle').textContent = formatSize(file.size);
         $('zipTarget').value = '';
         $('zipTargetPrefix').textContent = '/' + (state.path ? state.path + '/' : '');
-        $('zipStrip').checked = false;
+        $('zipStripPrefix').value = '';
         $('zipFlatten').checked = false;
         $('zipKeepZip').checked = false;
         $('zipConflict').value = 'overwrite';
@@ -2224,9 +2519,12 @@ function openZipWizard(file) {
             entries.forEach(e => st.selected.add(e.path));
             [...st.root.children.values()].forEach(child => st.expanded.add(child.path));
 
-            $('zipStrip').checked = !!st.stripPrefix;
-            $('zipStripWrap').hidden = !st.stripPrefix;
-            $('zipStripLabel').textContent = st.stripPrefix ? `(${st.stripPrefix}/)` : '';
+            // Pre-fill editable strip field with the detected common root (user can edit or clear)
+            $('zipStripPrefix').value = st.stripPrefix || '';
+            $('zipStripWrap').hidden = false;
+            $('zipStripHint').textContent = st.stripPrefix
+                ? `(detected: ${st.stripPrefix})`
+                : '(type a prefix to strip, e.g. Site/files/content)';
 
             try {
                 const repoEntries = await getRepoTree();
@@ -2368,7 +2666,32 @@ function zipRow(node, depth, flat) {
         const count = collectZipFiles(node).length;
         size.textContent = plural(count, 'file');
     } else {
-        size.textContent = node.size ? formatSize(node.size) : '';
+        const kb = node.size ? formatSize(node.size) : '';
+        const dest = zipDestPreview(node.path);
+        const cached = st.status.get(node.path);
+        if (cached === 'same') {
+            size.textContent = '✓ identical';
+            size.title = 'No changes (skipped by default)';
+            size.style.color = 'var(--muted)';
+            row.style.opacity = '0.6';
+        } else if (cached === 'changed') {
+            size.textContent = '↻ ' + kb;
+            size.title = 'Modified (will overwrite)';
+            size.style.color = 'var(--warn)';
+        } else if (cached === 'new' || (st.existing.size && !st.existing.has(dest))) {
+            size.textContent = '+ ' + kb;
+            size.title = 'New file';
+            size.style.color = 'var(--ok)';
+            if (!cached) st.status.set(node.path, 'new');
+        } else if (st.existing.has(dest)) {
+            // existing path, not yet compared
+            size.textContent = '↻ ' + kb;
+            size.title = 'Checking…';
+            size.style.color = 'var(--warn)';
+            checkZipFileDiff(node, size, input, row).catch(() => {});
+        } else {
+            size.textContent = kb;
+        }
     }
 
     row.append(caret, check, icon, name, size);
@@ -2431,14 +2754,114 @@ function zipBaseDir() {
     return target ? joinPath(state.path, target) : state.path;
 }
 
+/** Current strip prefix typed by the user (or auto-filled common root). */
+function zipStripValue() {
+    return normalizeRel($('zipStripPrefix').value || '');
+}
+
 function zipDestPreview(relPath) {
-    const st = zipState;
     let rel = relPath;
-    if (st.stripPrefix && $('zipStrip').checked && rel.startsWith(st.stripPrefix + '/')) {
-        rel = rel.slice(st.stripPrefix.length + 1);
+    const prefix = zipStripValue();
+    if (prefix && (rel === prefix || rel.startsWith(prefix + '/'))) {
+        rel = rel === prefix ? '' : rel.slice(prefix.length + 1);
     }
     if ($('zipFlatten').checked) rel = rel.split('/').pop();
     return joinPath(zipBaseDir(), rel);
+}
+
+function buffersEqual(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+}
+
+/**
+ * Compare a zip entry against the file already in the repo at its destination.
+ * Same states as the text-pack preview:
+ *   green  + size      → new
+ *   orange ↻ size      → changed (will overwrite)
+ *   muted  ✓ identical → same (deselected by default)
+ */
+async function checkZipFileDiff(node, sizeEl, input, row) {
+    const st = zipState;
+    if (!st || !node || node.dir || !node.entry) return;
+
+    const dest = zipDestPreview(node.path);
+    const kb = node.size ? formatSize(node.size) : '';
+    const seq = st.diffSeq;
+
+    if (!st.existing.has(dest)) {
+        sizeEl.textContent = '+ ' + kb;
+        sizeEl.title = 'New file';
+        sizeEl.style.color = 'var(--ok)';
+        row.style.opacity = '';
+        st.status.set(node.path, 'new');
+        return;
+    }
+
+    try {
+        const res = await fetchRaw(dest);
+        if (zipState !== st || st.diffSeq !== seq) return;
+        const remoteBuf = new Uint8Array(await res.arrayBuffer());
+        if (zipState !== st || st.diffSeq !== seq) return;
+
+        // Quick size mismatch → changed (skip full zip inflate when possible)
+        if (node.size && remoteBuf.length !== node.size && !isTextFile(node.name)) {
+            sizeEl.textContent = '↻ ' + kb;
+            sizeEl.title = 'Modified (will overwrite)';
+            sizeEl.style.color = 'var(--warn)';
+            row.style.opacity = '';
+            st.status.set(node.path, 'changed');
+            return;
+        }
+
+        const localBuf = await node.entry.async('uint8array');
+        if (zipState !== st || st.diffSeq !== seq) return;
+
+        let identical = buffersEqual(remoteBuf, localBuf);
+        // Text: normalize line endings so CRLF vs LF is not a false "changed"
+        if (!identical && isTextFile(node.name)) {
+            const dec = new TextDecoder('utf-8', { fatal: false });
+            const remoteText = dec.decode(remoteBuf).replace(/\r\n/g, '\n');
+            const localText = dec.decode(localBuf).replace(/\r\n/g, '\n');
+            identical = remoteText === localText;
+        }
+
+        if (identical) {
+            sizeEl.textContent = '✓ identical';
+            sizeEl.title = 'No changes (skipped by default)';
+            sizeEl.style.color = 'var(--muted)';
+            row.style.opacity = '0.6';
+            st.status.set(node.path, 'same');
+            if (input && input.checked && st.selected.has(node.path)) {
+                input.checked = false;
+                st.selected.delete(node.path);
+                syncZipChecks();
+                updateZipSummary();
+            }
+        } else {
+            sizeEl.textContent = '↻ ' + kb;
+            sizeEl.title = 'Modified (will overwrite)';
+            sizeEl.style.color = 'var(--warn)';
+            row.style.opacity = '';
+            st.status.set(node.path, 'changed');
+        }
+    } catch (_) {
+        // keep as "existing / overwrite" on failure
+        sizeEl.textContent = '↻ ' + kb;
+        sizeEl.title = 'Exists in repo (could not compare)';
+        sizeEl.style.color = 'var(--warn)';
+        row.style.opacity = '';
+        st.status.set(node.path, 'changed');
+    }
+}
+
+/** Invalidate cached statuses and re-check when dest options change. */
+function invalidateZipDiffs() {
+    const st = zipState;
+    if (!st) return;
+    st.diffSeq = (st.diffSeq || 0) + 1;
+    st.status.clear();
 }
 
 function updateZipSummary() {
@@ -2446,23 +2869,49 @@ function updateZipSummary() {
     if (!st || st.busy) return;
     const selectedFiles = st.entries.filter(e => st.selected.has(e.path));
     const size = selectedFiles.reduce((sum, e) => sum + (e.size || 0), 0);
-    const conflicts = selectedFiles.filter(e => st.existing.has(zipDestPreview(e.path))).length;
+
+    let news = 0, changed = 0, same = 0, unknownExist = 0;
+    st.entries.forEach(e => {
+        const status = st.status.get(e.path);
+        if (status === 'new') news++;
+        else if (status === 'changed') changed++;
+        else if (status === 'same') same++;
+        else if (st.existing.has(zipDestPreview(e.path))) unknownExist++;
+        else news++;
+    });
+    const conflicts = selectedFiles.filter(e => {
+        const s = st.status.get(e.path);
+        if (s === 'same' || s === 'new') return false;
+        return st.existing.has(zipDestPreview(e.path));
+    }).length;
 
     $('zipSummary').textContent = `${selectedFiles.length} of ${plural(st.entries.length, 'file')} selected`;
     $('zipSizeSum').textContent = size ? formatSize(size) : '';
-    $('zipConflictNote').textContent = conflicts
-        ? `${plural(conflicts, 'file')} already exist${conflicts === 1 ? 's' : ''}`
-        : '';
-    $('zipConflictNote').style.color = conflicts ? 'var(--warn)' : '';
+
+    const noteParts = [];
+    if (news) noteParts.push(`${news} new`);
+    if (changed || unknownExist) noteParts.push(`${changed + unknownExist} changed`);
+    if (same) noteParts.push(`${same} identical`);
+    $('zipConflictNote').textContent = noteParts.length
+        ? noteParts.join(' · ')
+        : (conflicts ? `${plural(conflicts, 'file')} already exist${conflicts === 1 ? 's' : ''}` : '');
+    $('zipConflictNote').style.color = (changed || unknownExist || conflicts) ? 'var(--warn)' : (news ? 'var(--ok)' : '');
 
     const button = $('zipExtract');
     button.disabled = selectedFiles.length === 0;
     button.textContent = selectedFiles.length ? `Extract ${plural(selectedFiles.length, 'file')}` : 'Extract selected';
 
-    const base = zipBaseDir();
-    $('zipFootHint').textContent = selectedFiles.length
-        ? `→ /${base ? base + '/' : ''}`
-        : 'Nothing selected yet';
+    if (!selectedFiles.length) {
+        $('zipFootHint').textContent = 'Nothing selected yet';
+        return;
+    }
+    const sample = zipDestPreview(selectedFiles[0].path);
+    if (sample) {
+        $('zipFootHint').textContent = `→ /${sample}${selectedFiles.length > 1 ? `  (+${selectedFiles.length - 1} more)` : ''}`;
+    } else {
+        const base = zipBaseDir();
+        $('zipFootHint').textContent = `→ /${base ? base + '/' : ''}`;
+    }
 }
 
 function initZipWizard() {
@@ -2477,7 +2926,7 @@ function initZipWizard() {
             mode: 'extract',
             files,
             baseDir: zipBaseDir(),
-            stripPrefix: $('zipStrip').checked ? zipState.stripPrefix : '',
+            stripPrefix: zipStripValue(),
             flatten: $('zipFlatten').checked,
             keepZip: $('zipKeepZip').checked,
             conflict: $('zipConflict').value,
@@ -2488,7 +2937,12 @@ function initZipWizard() {
     $('zipSearch').addEventListener('input', renderZipTree);
     $('zipSelectAll').onclick = () => {
         if (!zipState) return;
-        zipState.selected = new Set(zipState.entries.map(e => e.path));
+        // Skip files already known identical — same behaviour as the text-pack preview
+        zipState.selected = new Set(
+            zipState.entries
+                .filter(e => zipState.status.get(e.path) !== 'same')
+                .map(e => e.path)
+        );
         renderZipTree();
         updateZipSummary();
     };
@@ -2556,11 +3010,22 @@ function initZipWizard() {
         updateZipSummary();
     });
 
-    ['zipTarget', 'zipStrip', 'zipFlatten', 'zipConflict'].forEach(id => {
+    ['zipTarget', 'zipStripPrefix', 'zipFlatten'].forEach(id => {
         const node = $(id);
-        node.addEventListener('input', updateZipSummary);
-        node.addEventListener('change', updateZipSummary);
+        if (!node) return;
+        const onDestChange = () => {
+            invalidateZipDiffs();
+            renderZipTree();
+            updateZipSummary();
+        };
+        node.addEventListener('input', onDestChange);
+        node.addEventListener('change', onDestChange);
     });
+    const conflictNode = $('zipConflict');
+    if (conflictNode) {
+        conflictNode.addEventListener('input', updateZipSummary);
+        conflictNode.addEventListener('change', updateZipSummary);
+    }
 
     onEscape($('zipOverlay'), () => zipFinish(null));
 }
@@ -2826,6 +3291,894 @@ async function replaceFolderWithFiles(folderItem, files) {
     }
 }
 
+/* ── project pack (paste formatted text) ───────────────────── */
+
+/**
+ * Parses a pasted project-pack text. Supports three classic formats
+ * plus the common "AI / export" style used by multi-file packs:
+ *
+ *   1. Marker blocks:
+ *        {[[FILE: path/to/file.ext]]}
+ *        <content>
+ *        {[[END: path/to/file.ext]]}
+ *
+ *   2. Bare path line + fenced code block:
+ *        `path/to/file.ext`
+ *        ```lang
+ *        <content>
+ *        ```
+ *
+ *   3. Free-form / AI-response style:
+ *        Any line that contains a clear file path (backticks or bare)
+ *        followed, within a short distance, by a fenced code block.
+ *
+ *   4. Fence-with-path-comment (generalized; used by large packs):
+ *        ````html          (3 or more backticks)
+ *        <!-- index.html -->   or  // js/api.js  or  # path
+ *        <content>
+ *        ````
+ *        Path may also appear on the opening fence line after the lang:
+ *        ```js path/to/file.js
+ *
+ *   5. Path-only fence + content fence (common AI / sample responses):
+ *        ```
+ *        path/to/file.ext
+ *        ```
+ *        ```lang
+ *        <content>
+ *        ```
+ *        The first fence holds only the path; the next fence is the body.
+ *        Lone path fences with no following content are skipped (no empty files).
+ *
+ * Multiple packs (e.g. a 15-file pack + a 2-file update pack) can be
+ * pasted or dropped sequentially; when the same path appears more
+ * than once, the bigger file (by content length) wins. Path must
+ * include an extension or the block is skipped. Prose outside these
+ * blocks is ignored.
+ */
+function parsePack(text) {
+    const files = [];
+    const errors = [];
+    const seen = new Map();
+    const norm = String(text).replace(/\r\n?/g, '\n');
+    const lines = norm.split('\n');
+    const consumed = new Array(lines.length).fill(false);
+
+    const FILE_RE        = /^\{\[\[FILE:\s*(.+?)\]\]\}$/;
+    const END_RE         = /^\{\[\[END:\s*(.+?)\]\]\}$/;
+    const PATH_LINE_RE   = /^`([^`\n]+)`$/;
+
+    // Variable-length fences (3+ backticks). Capture fence length + optional info string.
+    const FENCE_OPEN_RE  = /^(```+)([a-zA-Z0-9_+#.\-\/]*)\s*(.*?)\s*$/;
+    const makeCloseRe = (n) => new RegExp('^`{' + n + '}\\s*$');
+
+    // Path-like string inside backticks
+    const BACKTICK_PATH_RE = /`(\/?[\w.\-@]+(?:\/[\w.\-@]+)*\.[a-zA-Z0-9_]{1,15})`/;
+    // Bare path that looks like a file (contains / and ends with extension)
+    const BARE_PATH_RE     = /(?:^|[\s:(])(\/?[\w.\-@]+(?:\/[\w.\-@]+)*\.[a-zA-Z0-9_]{1,15})(?:$|[\s)])/;
+
+    // First-line path comments inside a fence: <!-- path -->, // path, # path, /* path */
+    const COMMENT_PATH_RE = /^(?:<!--\s*(.+?)\s*-->|\/\/\s*(.+?)|\/\*\s*(.+?)\s*\*\/|#\s*(.+?)|--\s*(.+?))\s*$/;
+
+    const isPathy = (s) => {
+        if (!s) return false;
+        const t = s.trim().replace(/^["']|["']$/g, '');
+        const last = t.split('/').pop() || '';
+        return /\.[a-zA-Z0-9_]{1,15}$/.test(last) && !/\s/.test(t);
+    };
+
+    /* -- shared: normalize, validate, dedupe -------------------- */
+    const addFile = (rawPath, content) => {
+        let p = String(rawPath || '').trim().replace(/^["']|["']$/g, '');
+        // strip leading ./ and accidental labels
+        p = p.replace(/^\.\//, '').replace(/^(?:file|path|src)\s*[:=]\s*/i, '');
+        const parts = p.split('/').filter(s => s && s !== '.');
+        if (parts.some(s => s === '..')) {
+            errors.push(`Invalid path (contains ..): "${rawPath}"`);
+            return;
+        }
+        const path = parts.join('/');
+        if (!path) {
+            errors.push(`Empty path: "${rawPath}"`);
+            return;
+        }
+        const last = parts[parts.length - 1];
+        if (!/\.[a-zA-Z0-9_]{1,15}$/.test(last)) {
+            errors.push(`Not a file path (missing extension): "${rawPath}"`);
+            return;
+        }
+        if (seen.has(path)) {
+            const idx = seen.get(path);
+            const prev = files[idx];
+            const prevLen = (prev.content || '').length;
+            const newLen = (content || '').length;
+            if (newLen > prevLen) {
+                files[idx] = { path, content };
+                errors.push(`Duplicate: "${path}" (bigger wins — kept new, ${newLen} > ${prevLen} chars)`);
+            } else {
+                errors.push(`Duplicate: "${path}" (bigger wins — kept previous, ${prevLen} ≥ ${newLen} chars)`);
+            }
+        } else {
+            seen.set(path, files.length);
+            files.push({ path, content });
+        }
+    };
+
+    /* -- format 1: {[[FILE: …]]} … {[[END: …]]} ---------------- */
+    for (let i = 0; i < lines.length; i++) {
+        const fm = lines[i].match(FILE_RE);
+        if (!fm) continue;
+
+        const rawPath = fm[1].trim();
+        const startLine = i;
+        let endLine = -1;
+        let mismatch = null;
+
+        for (let j = i + 1; j < lines.length; j++) {
+            const em = lines[j].match(END_RE);
+            if (em) {
+                if (em[1].trim() === rawPath) endLine = j;
+                else mismatch = em[1].trim();
+                break;
+            }
+            if (FILE_RE.test(lines[j])) break;
+        }
+
+        if (mismatch) {
+            errors.push(`Path mismatch: "${rawPath}" closed by "${mismatch}"`);
+            continue;
+        }
+        if (endLine === -1) {
+            errors.push(`Unclosed block: "${rawPath}"`);
+            continue;
+        }
+
+        const content = lines.slice(startLine + 1, endLine).join('\n')
+            + (endLine > startLine + 1 ? '\n' : '');
+        for (let k = startLine; k <= endLine; k++) consumed[k] = true;
+        i = endLine;
+
+        addFile(rawPath, content);
+    }
+
+    /* -- helper: extract content + optional path from a fence ---- */
+    const takeFence = (openIdx) => {
+        const om = lines[openIdx].match(FENCE_OPEN_RE);
+        if (!om) return null;
+        const tickLen = om[1].length;
+        const info = (om[2] || '').trim();          // language or path-like token
+        const trail = (om[3] || '').trim();         // anything after lang on same line
+        const closeRe = makeCloseRe(tickLen);
+
+        let endLine = -1;
+        for (let k = openIdx + 1; k < lines.length; k++) {
+            if (closeRe.test(lines[k])) { endLine = k; break; }
+        }
+        if (endLine === -1) return null;
+
+        let bodyStart = openIdx + 1;
+        let bodyEnd = endLine;
+        let pathFromComment = null;
+
+        // Path on the opening fence line: ```js path/to/file.js  or  ```path/to/file.js
+        if (isPathy(trail)) pathFromComment = trail;
+        else if (isPathy(info) && info.includes('/')) pathFromComment = info;
+        else if (isPathy(info) && !trail) {
+            // bare filename on fence line is ok only if it has an extension
+            pathFromComment = info;
+        }
+
+        // Path as first non-empty line of the body (comment style)
+        if (!pathFromComment) {
+            let j = bodyStart;
+            while (j < bodyEnd && !lines[j].trim()) j++;
+            if (j < bodyEnd) {
+                const cm = lines[j].match(COMMENT_PATH_RE);
+                if (cm) {
+                    const cand = (cm[1] || cm[2] || cm[3] || cm[4] || cm[5] || '').trim();
+                    // Allow "js/api.js — description" → take the path part
+                    const pathPart = cand.split(/\s+[—–\-|:]\s+/)[0].trim();
+                    if (isPathy(pathPart) || isPathy(cand.split(/\s+/)[0])) {
+                        pathFromComment = isPathy(pathPart) ? pathPart : cand.split(/\s+/)[0];
+                        bodyStart = j + 1; // drop the comment line from content
+                    }
+                } else {
+                    // bare path as first line (rare)
+                    const t = lines[j].trim();
+                    if (isPathy(t)) {
+                        pathFromComment = t;
+                        bodyStart = j + 1;
+                    }
+                }
+            }
+        }
+
+        const content = lines.slice(bodyStart, bodyEnd).join('\n')
+            + (bodyEnd > bodyStart ? '\n' : '');
+
+        return { endLine, content, pathFromComment, tickLen };
+    };
+
+    /* -- format 2: bare `path` line + fenced block ------------- */
+    for (let i = 0; i < lines.length; i++) {
+        if (consumed[i]) continue;
+        const pm = lines[i].match(PATH_LINE_RE);
+        if (!pm) continue;
+
+        const rawPath = pm[1].trim();
+
+        let j = i + 1;
+        while (j < lines.length && !lines[j].trim()) j++;
+        if (j >= lines.length || !FENCE_OPEN_RE.test(lines[j])) continue;
+
+        const fence = takeFence(j);
+        if (!fence) {
+            errors.push(`Unclosed fenced block for "${rawPath}"`);
+            continue;
+        }
+
+        for (let k = i; k <= fence.endLine; k++) consumed[k] = true;
+        i = fence.endLine;
+        addFile(rawPath, fence.content);
+    }
+
+    /* -- format 3: free-form path line near a fence ------------- */
+    for (let i = 0; i < lines.length; i++) {
+        if (consumed[i]) continue;
+
+        const line = lines[i];
+        let rawPath = null;
+
+        const bt = line.match(BACKTICK_PATH_RE);
+        if (bt) rawPath = bt[1].trim();
+        else {
+            const br = line.match(BARE_PATH_RE);
+            if (br) rawPath = br[1].trim();
+        }
+        if (!rawPath) continue;
+
+        let j = i + 1;
+        let foundFence = -1;
+        const MAX_LOOKAHEAD = 4;
+        while (j < lines.length && j <= i + MAX_LOOKAHEAD) {
+            if (consumed[j]) { j++; continue; }
+            const t = lines[j].trim();
+            if (!t) { j++; continue; }
+            if (FENCE_OPEN_RE.test(lines[j])) {
+                // Only treat as a content fence if it has a language/info tag.
+                // Pure ``` lines are closing fences (or path-only opens handled by
+                // format 4). Treating a close as an open would swallow the real
+                // content fence and produce files that start with ```lang.
+                const om = lines[j].match(FENCE_OPEN_RE);
+                if (om && ((om[2] || '') + (om[3] || '')).trim()) {
+                    foundFence = j;
+                    break;
+                }
+                j++;
+                continue;
+            }
+            break;
+        }
+        if (foundFence === -1) continue;
+
+        const fence = takeFence(foundFence);
+        if (!fence) {
+            errors.push(`Unclosed fenced block for "${rawPath}"`);
+            continue;
+        }
+
+        // Prefer an explicit path comment inside the fence (AI/export packs)
+        // over a path that merely appeared in nearby prose.
+        const usePath = fence.pathFromComment || rawPath;
+
+        for (let k = i; k <= fence.endLine; k++) consumed[k] = true;
+        i = fence.endLine;
+        addFile(usePath, fence.content);
+    }
+
+    /* -- format 4: path-only fence followed by a content fence ----
+     * Common in AI / export packs:
+     *   ```
+     *   path/to/file.ext
+     *   ```
+     *   ```lang
+     *   <content>
+     *   ```
+     * Also covers fences that put the path on the opening line or as
+     * a first-line comment, with real content in the same fence.
+     * Runs last so formats 2/3 (explicit preceding path) win.
+     */
+    for (let i = 0; i < lines.length; i++) {
+        if (consumed[i]) continue;
+        if (!FENCE_OPEN_RE.test(lines[i])) continue;
+
+        const fence = takeFence(i);
+        if (!fence) {
+            // leave unclosed fences alone — may be incomplete paste
+            continue;
+        }
+
+        // Path-only fence: body is just a path → pair with the next fence as content
+        const contentTrim = (fence.content || '').replace(/^\s+|\s+$/g, '');
+        if (fence.pathFromComment && !contentTrim) {
+            let j = fence.endLine + 1;
+            while (j < lines.length && !lines[j].trim()) j++;
+            if (j < lines.length && FENCE_OPEN_RE.test(lines[j]) && !consumed[j]) {
+                const contentFence = takeFence(j);
+                if (contentFence) {
+                    // Prefer path from the path-fence; content from the following fence
+                    for (let k = i; k <= contentFence.endLine; k++) consumed[k] = true;
+                    i = contentFence.endLine;
+                    addFile(fence.pathFromComment, contentFence.content);
+                    continue;
+                }
+            }
+            // Lone path fence with no following content → skip (do not add empty file)
+            for (let k = i; k <= fence.endLine; k++) consumed[k] = true;
+            i = fence.endLine;
+            continue;
+        }
+
+        if (!fence.pathFromComment) {
+            // still mark consumed so we don't re-scan body lines
+            for (let k = i; k <= fence.endLine; k++) consumed[k] = true;
+            i = fence.endLine;
+            continue;
+        }
+
+        for (let k = i; k <= fence.endLine; k++) consumed[k] = true;
+        i = fence.endLine;
+        addFile(fence.pathFromComment, fence.content);
+    }
+
+    return { files, errors };
+}
+
+function openPackOverlay() {
+    if (!state.connected) { toast('Connect a repository first', 'err'); return; }
+    packState = {
+        pending: new Map(),
+        errors: [],
+        selected: new Set(),
+        existing: null,
+        pasteCount: 0,
+        log: [],
+    };
+    $('packSubtitle').textContent = '→ /' + (state.path || '');
+    
+    const tree = $('packTree');
+    tree.innerHTML = '<div class="zip-loading">Paste, choose, or drop one or more .txt / .md packs</div>';
+    tree.style.display = 'block'; 
+    tree.style.background = 'rgba(0,0,0,.26)';
+    tree.style.padding = '6px';
+    
+    $('packSummary').textContent = '—';
+    $('packErrors').textContent = '';
+    $('packFootHint').textContent = '';
+    
+    const btn = $('packApply');
+    btn.disabled = true;
+    btn.textContent = 'Apply';
+    btn.style.background = ''; 
+    btn.style.color = '';
+    
+    $('packClear').hidden = true;
+    $('packLog').hidden = true;
+    $('packLog').innerHTML = '';
+    hidePackPeek();
+    
+    openOverlay($('packOverlay'));
+    detectPackOverwrites();
+}
+
+function closePackOverlay() {
+    hidePackPeek();
+    closeOverlay($('packOverlay'));
+    packState = null;
+}
+
+async function detectPackOverwrites() {
+    if (!packState) return;
+    try {
+        const entries = await getRepoTree();
+        if (!packState) return;
+        packState.existing = new Set(entries.filter(e => e.type === 'blob').map(e => e.path));
+        if (packState.pending.size) renderPackPreview();
+        else updatePackSummary();
+    } catch (err) {
+        console.warn('Could not list existing files:', err.message);
+    }
+}
+
+async function pasteFromPackClipboard() {
+    if (!packState) return;
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+        toast('Press Ctrl+V (⌘+V) to paste', 'warn');
+        return;
+    }
+    try {
+        const text = await navigator.clipboard.readText();
+        if (!text) { toast('Clipboard is empty', 'warn'); return; }
+        ingestPackText(text);
+    } catch (err) {
+        toast('Clipboard blocked — press Ctrl+V (⌘+V)', 'warn');
+    }
+}
+
+function ingestPackText(text) {
+    if (!packState) return;
+    if (!text || !text.trim()) { toast('Nothing to paste', 'warn'); return; }
+    const { files, errors } = parsePack(text);
+    if (!files.length && !errors.length) {
+        toast('No recognizable files found in the pasted text', 'warn');
+        return;
+    }
+
+    const n = ++packState.pasteCount;
+    let added = 0, replaced = 0;
+    files.forEach(f => {
+        if (packState.pending.has(f.path)) replaced++;
+        else added++;
+        packState.pending.set(f.path, { content: f.content, pasteNo: n });
+        packState.selected.add(f.path);
+    });
+    errors.forEach(message => packState.errors.push({ pasteNo: n, message }));
+    packState.log.push({ n, files: files.length, errors: errors.length, added, replaced });
+
+    renderPackPreview();
+}
+
+async function checkFileDiff(path, content, row, sizeEl, input) {
+    if (!packState) return;
+    const dest = joinPath(state.path, path);
+    try {
+        const res = await fetchRaw(dest);
+        if (!packState) return;
+        const existingText = await res.text();
+        if (!packState) return;
+        
+        const normExisting = existingText.replace(/\r\n/g, '\n');
+        const normNew = content.replace(/\r\n/g, '\n');
+        const kb = new Blob([content]).size;
+        
+        if (normExisting === normNew) {
+            sizeEl.textContent = '✓ identical';
+            sizeEl.title = 'No changes (skipped by default)';
+            sizeEl.style.color = 'var(--muted)';
+            row.style.opacity = '0.6';
+            if (input.checked && packState.selected.has(path)) {
+                input.checked = false;
+                packState.selected.delete(path);
+                updatePackSummary();
+            }
+        } else {
+            sizeEl.textContent = '↻ ' + formatSize(kb);
+            sizeEl.title = 'Modified (will overwrite)';
+            sizeEl.style.color = 'var(--warn)';
+        }
+    } catch (err) {
+        // failed to fetch, keep default
+    }
+}
+
+function renderPackPreview() {
+    if (!packState) return;
+    const tree = $('packTree');
+    tree.innerHTML = '';
+    tree.style.display = 'block';
+    tree.style.background = 'rgba(0,0,0,.26)';
+    tree.style.padding = '6px';
+
+    if (packState.errors.length) {
+        const errWrap = document.createElement('div');
+        errWrap.style.cssText = 'padding:0 4px 6px;border-bottom:1px solid rgba(255,255,255,.06);margin-bottom:4px';
+        packState.errors.forEach(e => {
+            const row = document.createElement('div');
+            row.className = 'zt-row';
+            row.style.color = 'var(--warn)';
+            row.innerHTML = '<span class="zt-ico">⚠</span><span class="zt-name"></span>';
+            row.querySelector('.zt-name').textContent = `#${e.pasteNo}: ${e.message}`;
+            errWrap.appendChild(row);
+        });
+        tree.appendChild(errWrap);
+    }
+
+    if (!packState.pending.size) {
+        if (!packState.errors.length) {
+            tree.innerHTML = '<div class="zip-loading">Paste from clipboard or drop a .txt / .md file</div>';
+        }
+        renderPackLog();
+        updatePackSummary();
+        return;
+    }
+
+    const paths = [...packState.pending.keys()].sort();
+    paths.forEach(path => {
+        const file = packState.pending.get(path);
+        const dest = joinPath(state.path, path);
+        const row = document.createElement('div');
+        row.className = 'zt-row';
+
+        const check = document.createElement('span');
+        check.className = 'zt-check';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.checked = packState.selected.has(path);
+        input.addEventListener('change', () => {
+            if (!packState) return;
+            if (input.checked) packState.selected.add(path);
+            else packState.selected.delete(path);
+            updatePackSummary();
+        });
+        check.appendChild(input);
+
+        const icon = document.createElement('span');
+        icon.className = 'zt-ico';
+        icon.textContent = getFileIcon(path, false);
+
+        const name = document.createElement('span');
+        name.className = 'zt-name';
+        name.textContent = dest;
+        name.title = dest;
+
+        const size = document.createElement('span');
+        size.className = 'zt-size';
+        const kb = new Blob([file.content]).size;
+        if (packState.existing && packState.existing.has(dest)) {
+            size.textContent = '↻ ' + formatSize(kb);
+            size.title = 'Overwrite (checking diff…)';
+            size.style.color = 'var(--warn)';
+            checkFileDiff(path, file.content, row, size, input).catch(() => {});
+        } else {
+            size.textContent = '+ ' + formatSize(kb);
+            size.title = 'New file';
+            size.style.color = 'var(--ok)';
+        }
+
+        row.append(check, icon, name, size);
+        row.addEventListener('click', e => {
+            if (e.target.closest('input')) return; // checkbox handled separately
+            showPackPeek(path, file.content, row);
+        });
+        tree.appendChild(row);
+    });
+
+    renderPackLog();
+    updatePackSummary();
+}
+
+const PACK_PEEK_MAX = 4500; // chars — keep the pack peek tiny
+
+function showPackPeek(path, content, row) {
+    if (!packState) return;
+    const peek = $('packPeek');
+    const body = $('packPeekBody');
+    const pathEl = $('packPeekPath');
+    const metaEl = $('packPeekMeta');
+    if (!peek || !body) return;
+
+    // highlight active row
+    const tree = $('packTree');
+    if (tree) tree.querySelectorAll('.zt-row.pack-active').forEach(r => r.classList.remove('pack-active'));
+    if (row) row.classList.add('pack-active');
+
+    const raw = String(content || '');
+    const truncated = raw.length > PACK_PEEK_MAX;
+    const shown = truncated ? raw.slice(0, PACK_PEEK_MAX) + '\n\n…' : raw;
+    pathEl.textContent = path;
+    metaEl.textContent = formatSize(new Blob([raw]).size) + (truncated ? ' · truncated' : '');
+    body.textContent = shown;
+    peek.hidden = false;
+}
+
+function hidePackPeek() {
+    const peek = $('packPeek');
+    if (peek) peek.hidden = true;
+    const body = $('packPeekBody');
+    if (body) body.textContent = '';
+    const tree = $('packTree');
+    if (tree) tree.querySelectorAll('.zt-row.pack-active').forEach(r => r.classList.remove('pack-active'));
+}
+
+function renderPackLog() {
+    const log = $('packLog');
+    if (!packState || !packState.log.length) {
+        log.hidden = true;
+        log.innerHTML = '';
+        return;
+    }
+    log.hidden = false;
+    log.innerHTML = '';
+    packState.log.forEach(entry => {
+        const row = document.createElement('div');
+        row.className = 'pack-log-row' + (entry.errors ? ' err' : '');
+
+        const parts = [];
+        if (entry.added) parts.push(`<b>${entry.added}</b> new`);
+        if (entry.replaced) parts.push(`<b>${entry.replaced}</b> overwrite`);
+        if (!parts.length) parts.push(`${entry.files} file${entry.files === 1 ? '' : 's'}`);
+        const errTxt = entry.errors
+            ? ` · <span class="warn">${entry.errors} issue${entry.errors === 1 ? '' : 's'}</span>`
+            : '';
+
+        row.innerHTML =
+            `<span class="pack-log-n${entry.errors ? ' err' : ''}">#${entry.n}</span>` +
+            `<span class="pack-log-txt">${parts.join(' · ')}${errTxt}</span>`;
+        log.appendChild(row);
+    });
+    log.scrollTop = log.scrollHeight;
+}
+
+function updatePackSummary() {
+    if (!packState) return;
+    const total = packState.pending.size;
+    const selected = packState.selected.size;
+    const errCount = packState.errors.length;
+    let overwrites = 0, news = 0;
+    if (packState.existing) {
+        packState.pending.forEach((file, path) => {
+            if (!packState.selected.has(path)) return;
+            if (packState.existing.has(joinPath(state.path, path))) overwrites++;
+            else news++;
+        });
+    } else {
+        news = selected;
+    }
+
+    const pastes = packState.pasteCount;
+    let summary;
+    if (total === 0) {
+        summary = 'No files pasted';
+    } else {
+        const parts = [`${selected} of ${total} selected`];
+        if (pastes > 1) parts.unshift(`${pastes} pastes`);
+        if (news) parts.push(`${news} new`);
+        if (overwrites) parts.push(`${overwrites} overwrite`);
+        summary = parts.join(' · ');
+    }
+    $('packSummary').textContent = summary;
+    $('packErrors').textContent = errCount ? `${errCount} issue${errCount === 1 ? '' : 's'}` : '';
+    $('packErrors').style.color = errCount ? 'var(--warn)' : '';
+    $('packApply').disabled = selected === 0;
+    $('packApply').textContent = selected ? `Apply ${selected}` : 'Apply';
+    $('packFootHint').textContent = selected ? '→ /' + (state.path ? state.path + '/' : '') : '';
+    $('packClear').hidden = pastes === 0;
+}
+
+function clearPack() {
+    if (!packState) return;
+    packState = {
+        pending: new Map(),
+        errors: [],
+        selected: new Set(),
+        existing: packState.existing,
+        pasteCount: 0,
+        log: [],
+    };
+    hidePackPeek();
+    $('packTree').innerHTML = '<div class="zip-loading">Paste, choose, or drop one or more .txt / .md packs</div>';
+    $('packTree').style.display = 'block';
+    $('packTree').style.background = 'rgba(0,0,0,.26)';
+    $('packTree').style.padding = '6px';
+    
+    $('packLog').hidden = true;
+    $('packLog').innerHTML = '';
+    
+    const btn = $('packApply');
+    btn.style.background = ''; 
+    btn.style.color = '';
+    
+    updatePackSummary();
+}
+
+async function applyPack() {
+    if (!packState || !packState.selected.size) return;
+    const selected = [...packState.pending.entries()].filter(([path]) => packState.selected.has(path));
+    if (!selected.length) return;
+
+    const button = $('packApply');
+    const tree = $('packTree');
+    const summary = $('packSummary');
+
+    button.disabled = true;
+    button.textContent = 'Applying…';
+
+    // Turn the tree into a live terminal
+    tree.innerHTML = '';
+    tree.style.display = 'flex';
+    tree.style.flexDirection = 'column';
+    tree.style.gap = '4px';
+    tree.style.background = '#050510'; // dark terminal background
+    tree.style.borderColor = 'rgba(255,255,255,.1)';
+    tree.style.padding = '10px';
+
+    const log = (msg, type = 'info') => {
+        const el = document.createElement('div');
+        el.style.fontFamily = 'var(--mono)';
+        el.style.fontSize = '11px';
+        el.style.lineHeight = '1.4';
+        el.style.whiteSpace = 'pre-wrap';
+        el.style.wordBreak = 'break-all';
+        
+        if (type === 'err') el.style.color = 'var(--danger)';
+        else if (type === 'ok') el.style.color = 'var(--ok)';
+        else if (type === 'warn') el.style.color = 'var(--warn)';
+        else el.style.color = 'var(--muted)';
+        
+        el.textContent = msg;
+        tree.appendChild(el);
+        tree.scrollTop = tree.scrollHeight;
+    };
+
+    log(`Starting apply of ${selected.length} files...`, 'warn');
+    log(`Target: /${state.path || ''}`, 'info');
+    log(`----------------------------------------`, 'info');
+
+    setStatus('Applying pack…', 'loading');
+    
+    try {
+        const entries = [];
+        for (let i = 0; i < selected.length; i++) {
+            const [path, file] = selected[i];
+            const dest = joinPath(state.path, path);
+            
+            log(`[${i+1}/${selected.length}] Uploading ${path}...`, 'info');
+            summary.textContent = `Uploading ${i+1} of ${selected.length}`;
+            setStatus(`Uploading ${i+1}/${selected.length}…`, 'loading');
+
+            try {
+                const base64 = encodeBase64UTF8(file.content);
+                const blob = await api('POST', '/git/blobs', { content: base64, encoding: 'base64' });
+                entries.push({ path: dest, mode: '100644', type: 'blob', sha: blob.sha });
+                log(`[${i+1}/${selected.length}] ✓ Uploaded (sha: ${blob.sha.slice(0, 7)})`, 'ok');
+            } catch (err) {
+                log(`[${i+1}/${selected.length}] ✕ Failed: ${err.message}`, 'err');
+                throw err;
+            }
+        }
+
+        log(`----------------------------------------`, 'info');
+        log(`Creating tree and committing...`, 'warn');
+        summary.textContent = `Committing...`;
+        setStatus('Committing…', 'loading');
+
+        const ref = await api('GET', `/git/ref/heads/${enc(state.branch)}`);
+        await commitTree(entries, `Apply project pack (${selected.length} file${selected.length === 1 ? '' : 's'})`, ref);
+        
+        log(`✓ Commit successful!`, 'ok');
+        log(`Done. Applied ${selected.length} files.`, 'ok');
+        summary.textContent = `Success`;
+        button.textContent = '✓ Done!';
+        button.style.background = 'var(--ok)';
+        button.style.color = '#000';
+
+        toast(`Applied ${plural(selected.length, 'file')}`, 'ok');
+        
+        // Wait a moment so the user can see the success message, then close and reload
+        setTimeout(async () => {
+            closePackOverlay();
+            await load(true);
+        }, 1800);
+
+    } catch (err) {
+        console.error('Pack apply error:', err);
+        toast('Apply failed: ' + err.message, 'err');
+        summary.textContent = `Failed`;
+        button.disabled = false;
+        button.textContent = `Retry Apply`;
+        setStatus('✗ ' + err.message, 'err');
+    }
+}
+
+/* ── export pack (generate formatted text from folder) ─────── */
+async function startPackExport(folderItem) {
+    if (!folderItem || folderItem.type !== 'dir') return;
+
+    const overlay = $('exportOverlay');
+    const textarea = $('exportText');
+    const btnCopy = $('exportCopy');
+    const btnDownload = $('exportDownload');
+    const subtitle = $('exportSubtitle');
+    const loading = $('exportLoading');
+    const tree = $('exportTree');
+
+    $('exportTitle').textContent = `Export: ${folderItem.name}`;
+    subtitle.textContent = 'Reading project…';
+    loading.textContent = 'Reading project tree…';
+    loading.style.display = 'block';
+    tree.style.display = 'none';
+    textarea.hidden = true;
+    textarea.value = '';
+    btnCopy.disabled = true;
+    btnDownload.disabled = true;
+    $('exportFootHint').textContent = '';
+
+    openOverlay(overlay);
+
+    try {
+        const entries = await getRepoTree();
+        const prefix = folderItem.path ? folderItem.path + '/' : '';
+        
+        // Filter out non-text files and files outside the folder
+        const files = entries.filter(e => {
+            if (e.type !== 'blob' || !e.path.startsWith(prefix)) return false;
+            const name = e.path.split('/').pop();
+            if (name === '.DS_Store' || name === 'Thumbs.db') return false;
+            return isTextFile(name);
+        });
+
+        if (!files.length) {
+            loading.textContent = 'No text files found in this folder.';
+            return;
+        }
+
+        files.sort((a, b) => a.path.localeCompare(b.path));
+        
+        let out = 'This is a Project Packer text archive.\n';
+        out += 'It contains the source files of a project so they can be pasted into a chat and later re-assembled into a ZIP.\n\n';
+        out += 'FORMAT\n';
+        out += 'Each file is wrapped in markers:\n';
+        out += '  {[[FILE: relative/path/to/file.ext]]}\n';
+        out += '  <file content, preserved exactly>\n';
+        out += '  {[[END: relative/path/to/file.ext]]}\n\n';
+        out += 'Rules:\n';
+        out += '- Markers must appear on their own lines.\n';
+        out += '- Path in FILE and END must match exactly.\n';
+        out += '- Prose or commentary outside the markers is ignored when packing.\n';
+        out += '- Binary files and common noise (node_modules, .git, etc.) are omitted.\n\n';
+        out += '--- BEGIN PACK ---\n\n';
+
+        for (let i = 0; i < files.length; i++) {
+            const entry = files[i];
+            const relPath = entry.path.slice(prefix.length);
+            subtitle.textContent = `Fetching ${i + 1}/${files.length}: ${relPath}…`;
+            
+            try {
+                const res = await fetchRaw(entry.path);
+                const text = await res.text();
+                out += `{[[FILE: ${relPath}]]}\n`;
+                out += text;
+                if (!text.endsWith('\n')) out += '\n';
+                out += `{[[END: ${relPath}]]}\n\n`;
+            } catch (err) {
+                console.warn(`Skipped ${entry.path}:`, err);
+                out += `{[[FILE: ${relPath}]]}\n`;
+                out += `[Error reading file: ${err.message}]\n`;
+                out += `{[[END: ${relPath}]]}\n\n`;
+            }
+        }
+
+        out += '--- END PACK ---\n';
+
+        loading.style.display = 'none';
+        textarea.hidden = false;
+        textarea.value = out;
+        subtitle.textContent = `Successfully packed ${files.length} file${files.length === 1 ? '' : 's'}`;
+        
+        const kb = new Blob([out]).size;
+        $('exportFootHint').textContent = `${files.length} files · ${formatSize(kb)}`;
+        
+        btnCopy.disabled = false;
+        btnDownload.disabled = false;
+
+        btnCopy.onclick = () => {
+            copyToClipboard(out);
+            btnCopy.textContent = '✓ Copied!';
+            setTimeout(() => { btnCopy.textContent = '📋 Copy to clipboard'; }, 2000);
+        };
+
+        btnDownload.onclick = () => {
+            const blob = new Blob([out], { type: 'text/plain' });
+            saveBlob(blob, `${folderItem.name}-pack.txt`);
+        };
+
+    } catch (err) {
+        console.error('Export pack error:', err);
+        loading.textContent = `Failed to export: ${err.message}`;
+        subtitle.textContent = 'Error';
+    }
+}
+
 /* ── create file / folder ─────────────────────────────────── */
 const TEMPLATES = [
     { id: 'blank', label: 'Empty file', content: '' },
@@ -3069,8 +4422,9 @@ function showInfo(item) {
     onEscape($('infoOverlay'), () => closeOverlay($('infoOverlay')));
 }
 
-/* ── media preview ────────────────────────────────────────── */
+/* ── lightweight preview (media + text) ───────────────────── */
 let previewUrl = null;
+const TEXT_PREVIEW_MAX = 180000; // chars — keep the light preview cheap
 
 async function previewItem(item) {
     const kind = previewKind(item.name);
@@ -3078,11 +4432,47 @@ async function previewItem(item) {
 
     const body = $('previewBody');
     const overlay = $('previewOverlay');
+    const editBtn = $('previewEdit');
     $('previewTitle').textContent = item.path;
+    body.className = 'preview-body';
     body.innerHTML = '<div class="pv-note">Loading preview…</div>';
+    if (editBtn) editBtn.hidden = true;
     openOverlay(overlay);
 
     try {
+        if (kind === 'text') {
+            const res = await fetchRaw(item.path);
+            let text = await res.text();
+            let truncated = false;
+            if (text.length > TEXT_PREVIEW_MAX) {
+                text = text.slice(0, TEXT_PREVIEW_MAX);
+                truncated = true;
+            }
+            body.classList.add('pv-has-text');
+            body.innerHTML = '';
+            const pre = document.createElement('pre');
+            pre.className = 'pv-text';
+            pre.textContent = text + (truncated ? '\n\n… preview truncated — open Edit for the full file' : '');
+            body.appendChild(pre);
+
+            if (editBtn) {
+                editBtn.hidden = false;
+                editBtn.onclick = () => { closePreview(); openFile(item); };
+            }
+            $('previewOpen').onclick = () => {
+                if (item.download_url) window.open(item.download_url, '_blank', 'noopener');
+                else toast('Raw URL not available', 'warn');
+            };
+            $('previewDownload').onclick = async () => {
+                try {
+                    const r = await fetchRaw(item.path);
+                    const b = await r.blob();
+                    saveBlob(b, item.name);
+                } catch (err) { toast(err.message || String(err), 'err'); }
+            };
+            return;
+        }
+
         const res = await fetchRaw(item.path);
         const blob = await res.blob();
         if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -3120,7 +4510,11 @@ async function previewItem(item) {
 
 function closePreview() {
     closeOverlay($('previewOverlay'));
-    $('previewBody').innerHTML = '';
+    const body = $('previewBody');
+    body.className = 'preview-body';
+    body.innerHTML = '';
+    const editBtn = $('previewEdit');
+    if (editBtn) editBtn.hidden = true;
     if (previewUrl) { URL.revokeObjectURL(previewUrl); previewUrl = null; }
 }
 
@@ -3179,6 +4573,7 @@ function paletteCommands() {
         { label: 'Upload files…', icon: '📤', run: () => fileInput.click() },
         { label: 'Upload folder…', icon: '🗂', run: () => folderInput.click() },
         { label: 'Upload ZIP and pick contents…', icon: '📦', run: () => zipInput.click() },
+        { label: 'Paste project pack…', icon: '📋', run: () => openPackOverlay() },
         { label: 'New file…', icon: '📄', run: newFile },
         { label: 'New folder…', icon: '📁', run: newFolder },
         { label: 'Refresh folder', icon: '⟳', run: () => load() },
@@ -3329,13 +4724,11 @@ function wireEvents() {
         tokenInput.type = tokenInput.type === 'password' ? 'text' : 'password';
         tokenToggle.textContent = tokenInput.type === 'password' ? '👁' : '🙈';
     });
-    disconnectBtn.addEventListener('click', async () => {
-        const ok = await uiConfirm({
-            title: 'Disconnect repository?',
-            text: 'The token is removed from this browser. Your files on GitHub are untouched.',
-            ok: 'Disconnect', danger: true, icon: '🔌',
-        });
-        if (ok) disconnect();
+    
+    reconnectBtn.addEventListener('click', () => {
+        if (state.connected) {
+            connect(); // acts as reconnect
+        }
     });
 
     $('sidebarToggle').onclick = openSidebar;
@@ -3364,7 +4757,8 @@ function wireEvents() {
     bindMenu($('uploadMenuBtn'), $('uploadMenu'), kind => {
         if (kind === 'files') fileInput.click();
         else if (kind === 'folder') folderInput.click();
-        else zipInput.click();
+        else if (kind === 'zip') zipInput.click();
+        else if (kind === 'pack') openPackOverlay();
     });
     bindMenu($('newMenuBtn'), $('newMenu'), kind => (kind === 'file' ? newFile() : newFolder()));
 
@@ -3373,11 +4767,75 @@ function wireEvents() {
     $('navUpload').onclick = () => { closeSidebar(); fileInput.click(); };
     $('navUploadFolder').onclick = () => { closeSidebar(); folderInput.click(); };
     $('navUploadZip').onclick = () => { closeSidebar(); zipInput.click(); };
+    $('navPastePack').onclick = () => { closeSidebar(); openPackOverlay(); };
     $('navNewFile').onclick = () => { closeSidebar(); newFile(); };
     $('navNewFolder').onclick = () => { closeSidebar(); newFolder(); };
     $('navRefresh').onclick = () => { closeSidebar(); load(); };
     $('navUp').onclick = () => { closeSidebar(); goUp(); };
     $('navPalette').onclick = () => { closeSidebar(); openPalette(); };
+
+    // ── Paste project pack (multi-paste) ──
+    $('packClose').onclick = closePackOverlay;
+    $('packCancel').onclick = closePackOverlay;
+    $('packPaste').onclick = pasteFromPackClipboard;
+    $('packChoose').onclick = () => $('packFileInput').click();
+    $('packFileInput').onchange = async e => {
+        const list = [...(e.target.files || [])];
+        e.target.value = '';
+        if (!packState || !list.length) return;
+        for (const file of list) {
+            if (!/\.(txt|md|markdown|pack|text)$/i.test(file.name) && !/^text\//i.test(file.type || '')) {
+                toast(`Skipped ${file.name} — not a text pack`, 'warn');
+                continue;
+            }
+            if (file.size > 20 * 1024 * 1024) {
+                toast(`Skipped ${file.name} — too large (max 20 MB)`, 'err');
+                continue;
+            }
+            try { ingestPackText(await file.text()); }
+            catch (err) { toast(`Could not read ${file.name}: ${err.message}`, 'err'); }
+        }
+    };
+    $('packClear').onclick = clearPack;
+    $('packApply').onclick = applyPack;
+    const packPeekClose = $('packPeekClose');
+    if (packPeekClose) packPeekClose.onclick = hidePackPeek;
+    onEscape($('packOverlay'), () => closePackOverlay());
+
+    $('packOverlay').addEventListener('dragover', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+    });
+    $('packOverlay').addEventListener('drop', async e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!packState) return;
+        const files = [...e.dataTransfer.files].filter(f => /\.(txt|md|markdown|pack|text)$/i.test(f.name));
+        if (!files.length) { toast('Drop one or more .txt / .md packs', 'warn'); return; }
+        for (const file of files) {
+            if (file.size > 20 * 1024 * 1024) {
+                toast(`Skipped ${file.name} — too large (max 20 MB)`, 'err');
+                continue;
+            }
+            ingestPackText(await file.text());
+        }
+    });
+
+    document.addEventListener('paste', e => {
+        if (!packState || !$('packOverlay').classList.contains('open')) return;
+        const t = e.target;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        const text = e.clipboardData && e.clipboardData.getData('text/plain');
+        if (!text) return;
+        e.preventDefault();
+        ingestPackText(text);
+    });
+
+    // ── Export pack modal ──
+    $('exportClose').onclick = () => closeOverlay($('exportOverlay'));
+    $('exportCancel').onclick = () => closeOverlay($('exportOverlay'));
+    onEscape($('exportOverlay'), () => closeOverlay($('exportOverlay')));
 
     fileInput.onchange = e => {
         if (e.target.files.length) uploadEntries([...e.target.files].map(file => ({ file, rel: '' })));
@@ -3457,6 +4915,7 @@ function wireEvents() {
             if (action === 'download') (item.type === 'dir' ? downloadFolder(item) : downloadItem(item)).catch(() => {});
             else if (action === 'replace') startReplace(item);
             else if (action === 'newtab') openInNewTab(item);
+            else if (action === 'structure') showFolderStructure(item).catch(err => toast(err.message || String(err), 'err'));
             else if (action === 'copy') copyFileContent(item);
             else {
                 const rect = quick.getBoundingClientRect();

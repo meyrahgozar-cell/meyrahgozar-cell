@@ -55,6 +55,7 @@
                 <button class="side-item" id="navUpload"><span>📤</span> Files…</button>
                 <button class="side-item" id="navUploadFolder"><span>🗂</span> Folder…</button>
                 <button class="side-item" id="navUploadZip"><span>📦</span> ZIP archive…</button>
+                <button class="side-item" id="navPastePack"><span>📋</span> Paste pack…</button>
             </div>
 
             <div class="side-group">
@@ -124,23 +125,23 @@
                         <button type="button" class="field-btn" id="tokenToggle" title="Show / hide token">👁</button>
                     </div>
                     <button type="button" class="btn btn-primary" id="connectBtn">Connect</button>
-                    <button type="button" class="btn" id="disconnectBtn" hidden>Disconnect</button>
                 </form>
+
+                <section class="pathbar">
+                    <button class="icon-btn" id="upBtn" title="Go up one level (Backspace)">⬆</button>
+                    <div class="path" id="path"></div>
+                    <div class="jump">
+                        <input id="jumpInput" placeholder="go to path…" spellcheck="false" />
+                    </div>
+                    <button class="icon-btn" id="refreshBtn" title="Refresh (R)">⟳</button>
+                </section>
 
                 <div class="topbar-right">
                     <div class="status" id="status">Not connected</div>
+                    <button class="icon-btn favicon-3d" id="reconnectBtn" title="Click to Reconnect" hidden>⚡</button>
                     <button class="icon-btn" id="helpBtn" title="Keyboard shortcuts (?)">?</button>
                 </div>
             </header>
-
-            <section class="pathbar">
-                <button class="icon-btn" id="upBtn" title="Go up one level (Backspace)">⬆</button>
-                <div class="path" id="path"></div>
-                <div class="jump">
-                    <input id="jumpInput" placeholder="go to path…" spellcheck="false" />
-                </div>
-                <button class="icon-btn" id="refreshBtn" title="Refresh (R)">⟳</button>
-            </section>
 
             <section class="toolbar" id="toolbar">
                 <div class="btn-wrap">
@@ -152,6 +153,7 @@
                         <button class="mi" data-upload="files" role="menuitem"><span class="ico">📄</span><span>Upload files…</span><em>multiple</em></button>
                         <button class="mi" data-upload="folder" role="menuitem"><span class="ico">🗂</span><span>Upload folder…</span><em>keeps structure</em></button>
                         <button class="mi" data-upload="zip" role="menuitem"><span class="ico">📦</span><span>Upload ZIP…</span><em>pick contents</em></button>
+                        <button class="mi" data-upload="pack" role="menuitem"><span class="ico">📋</span><span>Paste project pack…</span><em>from text</em></button>
                     </div>
                 </div>
 
@@ -204,7 +206,7 @@
                 <span class="grow"></span>
                 <span class="sb-item" id="sbClip" hidden></span>
                 <span class="sb-item" id="sbSel" hidden></span>
-                <span class="sb-item branch" id="branchLabel">master</span>
+                <span class="sb-item branch" id="branchLabel">main</span>
             </footer>
         </div>
     </div>
@@ -223,6 +225,7 @@
     <div class="context-menu" id="contextMenu" role="menu" tabindex="-1">
         <div class="ctx-title" id="ctxTitle"></div>
         <div class="item" role="menuitem" tabindex="-1" data-action="open" data-needs-item data-single-only><span class="ico">📂</span><span class="lbl" id="ctxOpenLabel">Open / Edit</span></div>
+        <div class="item" role="menuitem" tabindex="-1" data-action="exportPack" data-needs-item data-single-only><span class="ico">📦</span><span class="lbl">Export as pack text</span></div>
         <div class="item" role="menuitem" tabindex="-1" data-action="preview" data-needs-item data-file-only data-single-only><span class="ico">👁️</span><span class="lbl">Preview</span></div>
         <div class="item" role="menuitem" tabindex="-1" data-action="openNewTab" data-needs-item data-single-only><span class="ico">🌐</span><span class="lbl">Open on live site</span></div>
         <div class="item" role="menuitem" tabindex="-1" data-action="copyContent" data-file-only data-single-only><span class="ico">📋</span><span class="lbl">Copy contents</span></div>
@@ -250,7 +253,7 @@
                 <div class="up-title" id="upTitle">Uploading…</div>
                 <div class="up-summary" id="upSummary"></div>
             </div>
-            <button type="button" id="upRetry" title="Retry failed uploads" hidden>⟲</button>
+            <button type="button" id="upRetry" title="Retry / resume failed uploads" hidden>⟲</button>
             <button type="button" id="upToggle" title="Collapse / expand">▾</button>
             <button type="button" id="upCancel" title="Cancel remaining uploads">⏹</button>
             <button type="button" id="upClose" title="Dismiss">✕</button>
@@ -325,8 +328,14 @@
                         <input id="zipTarget" placeholder="leave empty for the current folder" spellcheck="false" />
                     </div>
                 </label>
+                <label class="opt" id="zipStripWrap">
+                    <span class="opt-label">Strip leading path <em class="muted" id="zipStripHint">(e.g. Site/files/content)</em></span>
+                    <div class="input-prefix">
+                        <span class="prefix">/</span>
+                        <input id="zipStripPrefix" placeholder="leave empty to keep full paths inside the zip" spellcheck="false" />
+                    </div>
+                </label>
                 <div class="opt-row">
-                    <label class="check" id="zipStripWrap"><input type="checkbox" id="zipStrip" /><span>Strip common root <em id="zipStripLabel"></em></span></label>
                     <label class="check"><input type="checkbox" id="zipFlatten" /><span>Flatten folders</span></label>
                     <label class="check"><input type="checkbox" id="zipKeepZip" /><span>Keep the .zip</span></label>
                 </div>
@@ -418,6 +427,7 @@
             <div class="preview-bar">
                 <span class="preview-title" id="previewTitle"></span>
                 <span class="grow"></span>
+                <button class="icon-btn" id="previewEdit" title="Edit in full editor" hidden>✎</button>
                 <button class="icon-btn" id="previewOpen" title="Open raw in a new tab">↗</button>
                 <button class="icon-btn" id="previewDownload" title="Download">⬇</button>
                 <button class="icon-btn" id="previewClose" title="Close (Esc)">✕</button>
@@ -450,6 +460,82 @@
                 <kbd>esc</kbd>
             </div>
             <div class="palette-list" id="paletteList"></div>
+        </div>
+    </div>
+
+    <!-- ══════════════ PASTE PROJECT PACK ══════════════ -->
+    <div class="overlay" id="packOverlay">
+        <div class="modal zip-modal small-pack-modal" role="dialog" aria-modal="true" aria-labelledby="packTitle">
+            <div class="modal-head">
+                <span class="mh-icon">📋</span>
+                <div class="mh-titles">
+                    <div class="mh-title" id="packTitle">Paste project pack</div>
+                    <div class="mh-sub" id="packSubtitle">→ /</div>
+                </div>
+                <button class="icon-btn" id="packClose" title="Cancel">✕</button>
+            </div>
+
+            <div class="zip-tools">
+                <button class="btn btn-primary btn-sm" id="packPaste">📋 Paste from clipboard</button>
+                <button class="btn btn-sm" id="packChoose" title="Attach one or more .txt / .md packs">📎 Choose files…</button>
+                <input type="file" id="packFileInput" accept=".txt,.md,.markdown,.pack,.text,text/plain,text/markdown" multiple hidden />
+                <button class="btn btn-sm" id="packClear" hidden title="Clear all pasted files">🗑 Clear</button>
+                <span class="muted" style="font-size:11px" id="packHint">or drop one or more .txt packs · Ctrl/⌘+V</span>
+            </div>
+
+            <div class="zip-tree" id="packTree">
+                <div class="zip-loading">Paste, choose, or drop one or more .txt / .md packs</div>
+            </div>
+
+            <div class="pack-peek" id="packPeek" hidden>
+                <div class="pack-peek-bar">
+                    <span class="pack-peek-path" id="packPeekPath"></span>
+                    <span class="grow"></span>
+                    <span class="pack-peek-meta" id="packPeekMeta"></span>
+                    <button type="button" class="icon-btn pack-peek-x" id="packPeekClose" title="Hide preview">✕</button>
+                </div>
+                <pre class="pack-peek-body" id="packPeekBody"></pre>
+            </div>
+
+            <div class="pack-log" id="packLog" hidden></div>
+
+            <div class="zip-summary">
+                <span id="packSummary">—</span>
+                <span class="grow"></span>
+                <span class="muted" id="packErrors"></span>
+            </div>
+
+            <div class="modal-foot">
+                <span class="foot-hint" id="packFootHint"></span>
+                <button class="btn" id="packCancel">Cancel</button>
+                <button class="btn btn-primary" id="packApply" disabled>Apply</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ══════════════ EXPORT PROJECT PACK ══════════════ -->
+    <div class="overlay" id="exportOverlay">
+        <div class="modal zip-modal" role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+            <div class="modal-head">
+                <span class="mh-icon">📦</span>
+                <div class="mh-titles">
+                    <div class="mh-title" id="exportTitle">Export pack</div>
+                    <div class="mh-sub" id="exportSubtitle">Fetching files…</div>
+                </div>
+                <button class="icon-btn" id="exportClose" title="Cancel">✕</button>
+            </div>
+
+            <div class="zip-tree" id="exportTree" style="display:none"></div>
+            <div class="zip-loading" id="exportLoading" style="padding:40px">Reading project…</div>
+
+            <textarea id="exportText" class="export-textarea" readonly spellcheck="false" hidden></textarea>
+
+            <div class="modal-foot">
+                <span class="foot-hint" id="exportFootHint"></span>
+                <button class="btn" id="exportCancel">Cancel</button>
+                <button class="btn" id="exportDownload" disabled>⬇️ Save .txt</button>
+                <button class="btn btn-primary" id="exportCopy" disabled>📋 Copy to clipboard</button>
+            </div>
         </div>
     </div>
 
@@ -494,3 +580,4 @@
     <script src="app.js"></script>
 </body>
 </html>
+
