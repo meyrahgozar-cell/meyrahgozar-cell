@@ -1,5 +1,5 @@
 // ============================================================
-// Onboarding — 6 steps, no signup required
+// FitPath — onboarding, 6 steps, no signup required
 // ============================================================
 
 import { ONBOARDING_STEPS, buildPlan } from '../data.js';
@@ -24,8 +24,7 @@ export function renderOnboarding({ outlet }) {
 
   function render() {
     const s = ONBOARDING_STEPS[step];
-    const pct = Math.round(((step) / total) * 100);
-    const isLast = step === total - 1;
+    const pct = Math.round((step / total) * 100);
 
     outlet.innerHTML = `
       <div class="ob-wrap">
@@ -60,6 +59,7 @@ export function renderOnboarding({ outlet }) {
 
   function renderStep(qcard, s) {
     const current = stepValue(s.key);
+    const isLast = step === total - 1;
 
     if (s.type === 'age-gender') {
       qcard.innerHTML = `
@@ -82,7 +82,7 @@ export function renderOnboarding({ outlet }) {
         <p class="hint" style="margin-top:6px">اگر دوست نداری، می‌توانی بدون پر کردن رد کنی.</p>
         <div class="ob-nav">
           ${step > 0 ? '<button class="btn ghost" data-prev type="button">← قبلی</button>' : ''}
-          <button class="btn primary" data-next type="button">بعدی ←</button>
+          <button class="btn primary" data-next type="button">${isLast ? 'ساختن برنامه ←' : 'بعدی ←'}</button>
         </div>
       `;
       qcard.querySelector('[data-prev]')?.addEventListener('click', () => goPrev());
@@ -123,9 +123,8 @@ export function renderOnboarding({ outlet }) {
         setValue(s.key, opt.id);
         optsEl.querySelectorAll('.opt').forEach(o => o.classList.remove('sel'));
         btn.classList.add('sel');
-        btn.querySelector('.chk').textContent = '✓';
         optsEl.querySelectorAll('.opt').forEach(o => {
-          if (o !== btn) o.querySelector('.chk').textContent = '';
+          o.querySelector('.chk').textContent = o === btn ? '✓' : '';
         });
         qcard.querySelector('[data-next]').disabled = false;
       });
@@ -151,7 +150,6 @@ export function renderOnboarding({ outlet }) {
       render();
       return;
     }
-    // Finish — build plan
     setAnswers(answers);
     const plan = buildPlan(answers);
     setPlan(plan);
