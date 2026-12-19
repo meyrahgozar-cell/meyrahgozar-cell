@@ -4,16 +4,60 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b0e0c">
-<meta name="description" content="FitPath — برنامه تمرینی شخصی‌سازی‌شده، ۱۲ هفته، بدون ثبت‌نام">
+<meta name="description" content="FitPath — برنامه تمرینی شخصی‌سازی‌شده">
 <title>FitPath — برنامه تمرینی شخصی</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
 <link rel="stylesheet" href="css/style.css">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='24' fill='%23c8f751'/><text x='50' y='70' font-size='62' font-weight='900' text-anchor='middle' fill='%230b0f0a' font-family='sans-serif'>F</text></svg>">
 </head>
 <body>
-<div id="app"></div>
+<div id="app">
+  <!-- Boot indicator: removed once app.js renders -->
+  <div id="boot-splash" style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#0b0e0c;color:#98a69d;font-family:Vazirmatn,sans-serif;z-index:9999">
+    <div style="width:52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#c8f751,#a9d92e);display:flex;align-items:center;justify-content:center;color:#0b0f0a;font-size:26px;font-weight:900">F</div>
+    <div style="font-size:13px">در حال بارگذاری FitPath…</div>
+    <div id="boot-error" style="display:none;color:#ff6a3d;font-size:11px;max-width:80%;text-align:center;line-height:1.7"></div>
+  </div>
+</div>
 <div id="toast-root"></div>
 <div id="modal-root"></div>
+
+<!-- Global error catcher: shows what went wrong instead of silent black screen -->
+<script>
+(function() {
+  function show(msg) {
+    var el = document.getElementById('boot-error');
+    if (el) {
+      el.style.display = 'block';
+      el.textContent = msg;
+    }
+    var splash = document.getElementById('boot-splash');
+    if (splash) splash.style.opacity = '1';
+  }
+
+  window.addEventListener('error', function(e) {
+    var msg = 'JS Error: ' + (e.message || 'unknown') + (e.filename ? ' @ ' + e.filename.split('/').pop() + ':' + e.lineno : '');
+    console.error('[FitPath]', msg, e.error);
+    show(msg);
+  });
+
+  window.addEventListener('unhandledrejection', function(e) {
+    var reason = e.reason;
+    var msg = 'Promise rejection: ' + (reason && reason.message ? reason.message : String(reason));
+    console.error('[FitPath]', msg, reason);
+    show(msg);
+  });
+
+  // If app.js hasn't rendered after 6 seconds, show a hint
+  setTimeout(function() {
+    var splash = document.getElementById('boot-splash');
+    var app = document.getElementById('app');
+    if (splash && app && app.querySelector('#boot-splash') && app.children.length === 1) {
+      show('بارگذاری بیش از حد طول کشید. کنسول را بررسی کن (F12 → Console)');
+    }
+  }, 6000);
+})();
+</script>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>
