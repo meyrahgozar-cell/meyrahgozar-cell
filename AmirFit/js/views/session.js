@@ -1,5 +1,5 @@
 // ============================================================
-// Session — live workout, set logging, rest timer, offline
+// FitPath — live workout, set logging, rest timer, offline
 // ============================================================
 
 import {
@@ -18,7 +18,8 @@ export function renderSession({ viewOutlet, setAppbar }) {
   const session = getState().currentSession;
   if (!plan || !session) { navigate('/plan'); return; }
 
-  const day = plan.schedule[session.dayIndex];
+  // Match by dayIndex property, not array position
+  const day = plan.schedule.find(d => d.dayIndex === session.dayIndex) || plan.schedule[0];
   const exercises = day?.exercises || [];
   const scheme = plan.scheme;
 
@@ -94,7 +95,7 @@ export function renderSession({ viewOutlet, setAppbar }) {
 
     viewOutlet.innerHTML = `
       <div class="pad">
-        ${!navigator.onLine ? offlineBanner(state.offlineQueue.length) : ''}
+        ${!navigator.onLine ? offlineBanner() : ''}
 
         <span class="eyebrow">
           فاز ${toFa(phaseOf(s.week))} • هفته ${toFa(s.week)} • ست ${toFa(Math.min(setNumber, currentExercise?.sets || 1))} از ${toFa(currentExercise?.sets || 0)}
@@ -106,7 +107,7 @@ export function renderSession({ viewOutlet, setAppbar }) {
         </p>
 
         <div class="weeks">
-          ${weekButtons(s.week, state.progress.currentWeek)}
+          ${weekButtons(s.week)}
         </div>
 
         ${renderExerciseList(s, exercises)}
@@ -331,7 +332,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
       return;
     }
 
-    // Set about to be logged (0-based index; display uses +1)
     const setIndex = logsFor(ex.exerciseId).length;
     const loggedSetNumber = setIndex + 1;
 
