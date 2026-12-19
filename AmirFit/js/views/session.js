@@ -22,12 +22,10 @@ export function renderSession({ viewOutlet, setAppbar }) {
   const exercises = day?.exercises || [];
   const scheme = plan.scheme;
 
-  // Persist per-exercise form defaults across re-renders
   const formCache = { exerciseId: null, weight: '', reps: '', rpe: '' };
 
   let elapsedInterval = null;
 
-  // ---- Helpers ----
   function computeCurrentIdx() {
     const s = getState().currentSession;
     if (!s) return -1;
@@ -35,7 +33,7 @@ export function renderSession({ viewOutlet, setAppbar }) {
       const logged = s.logs.filter(l => l.exerciseId === exercises[i].exerciseId).length;
       if (logged < exercises[i].sets) return i;
     }
-    return -1; // all done
+    return -1;
   }
 
   function logsFor(exerciseId) {
@@ -55,13 +53,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
     return log ? { weight: log.weight, reps: log.reps, rpe: log.rpe } : null;
   }
 
-  function exerciseStatus(exerciseId, targetSets) {
-    const logged = logsFor(exerciseId).length;
-    if (logged >= targetSets) return 'done';
-    if (exerciseId === exercises[computeCurrentIdx()]?.exerciseId) return 'current';
-    return 'pending';
-  }
-
   function sessionProgress() {
     const doneCount = exercises.filter(e => logsFor(e.exerciseId).length >= e.sets).length;
     const loggedSets = getState().currentSession?.logs?.length || 0;
@@ -69,7 +60,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
     return { doneCount, total: exercises.length, loggedSets, totalSets };
   }
 
-  // ---- Appbar ----
   function updateAppbar() {
     const { doneCount, total } = sessionProgress();
     setAppbar({
@@ -79,7 +69,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
     });
   }
 
-  // ---- Render ----
   function render() {
     const state = getState();
     const s = state.currentSession;
@@ -93,7 +82,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
     const setNumber = currentLogs.length + 1;
     const prev = currentExercise ? getPreviousWeekValue(currentExercise.exerciseId) : null;
 
-    // Reset form defaults when exercise changes
     if (currentExercise && formCache.exerciseId !== currentExercise.exerciseId) {
       formCache.exerciseId = currentExercise.exerciseId;
       formCache.weight = prev?.weight ?? '';
@@ -145,7 +133,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
 
     wireEvents();
 
-    // Elapsed timer
     if (elapsedInterval) clearInterval(elapsedInterval);
     elapsedInterval = setInterval(() => {
       const line = document.getElementById('elapsed-line');
@@ -166,7 +153,7 @@ export function renderSession({ viewOutlet, setAppbar }) {
     return 3;
   }
 
-  function weekButtons(current, max) {
+  function weekButtons(current) {
     let html = '';
     for (let w = 1; w <= 4; w++) {
       html += `<div class="wk-btn ${w === current ? 'on' : ''}">هفته ${toFa(w)}<small>${w === current ? 'در حال انجام' : w < current ? 'انجام‌شده' : 'قفل'}</small></div>`;
@@ -174,7 +161,7 @@ export function renderSession({ viewOutlet, setAppbar }) {
     return html;
   }
 
-  function offlineBanner(queueLen) {
+  function offlineBanner() {
     return `
       <div class="offbar">
         <span class="d"></span>
@@ -277,7 +264,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
     `;
   }
 
-  // ---- Events ----
   function wireEvents() {
     const root = viewOutlet;
 
@@ -292,8 +278,7 @@ export function renderSession({ viewOutlet, setAppbar }) {
 
     root.querySelectorAll('[data-video]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const id = btn.dataset.video;
-        openVideoSheet(id);
+        openVideoSheet(btn.dataset.video);
       });
     });
 
@@ -318,7 +303,6 @@ export function renderSession({ viewOutlet, setAppbar }) {
 
     root.querySelector('[data-log]')?.addEventListener('click', handleLog);
 
-    // Read form on change
     ['weight', 'reps', 'rpe'].forEach(name => {
       const input = root.querySelector(`input[name="${name}"]`);
       if (input) {
@@ -347,15 +331,16 @@ export function renderSession({ viewOutlet, setAppbar }) {
       return;
     }
 
+    // Set about to be logged (0-based index; display uses +1)
     const setIndex = logsFor(ex.exerciseId).length;
+    const loggedSetNumber = setIndex + 1;
+
     storeLogSet(ex.exerciseId, setIndex, { weight, reps, rpe });
 
-    // Save form for next set
     formCache.weight = weight;
     formCache.reps = reps;
     formCache.rpe = rpe;
 
-    // Determine next step
     const newLogsCount = logsFor(ex.exerciseId).length;
     const exerciseDone = newLogsCount >= ex.sets;
     const allDone = exerciseDone && idx === exercises.length - 1;
@@ -367,19 +352,20 @@ export function renderSession({ viewOutlet, setAppbar }) {
       return;
     }
 
-    // Start rest timer between sets
     const restSec = ex.rest || scheme?.rest || 90;
     const nextName = exerciseDone && idx + 1 < exercises.length
       ? (getExercise(exercises[idx + 1].exerciseId)?.name || 'حرکت بعدی')
       : (meta?.name || 'ست بعدی');
-    const nextLabel = exerciseDone ? `حرکت بعدی: ${nextName}` : `ست ${toFa(setNumber + 1)} — ${nextName}`;
+    const nextLabel = exerciseDone
+      ? `حرکت بعدی: ${nextName}`
+      : `ست ${toFa(loggedSetNumber + 1)} — ${nextName}`;
 
     startRestTimer(restSec, nextLabel, () => {
       render();
     });
 
     render();
-    toast(`ست ${toFa(setNumber)} ثبت شد`);
+    toast(`ست ${toFa(loggedSetNumber)} ثبت شد`);
   }
 
   function openVideoSheet(exerciseId) {
@@ -412,10 +398,8 @@ export function renderSession({ viewOutlet, setAppbar }) {
     `);
   }
 
-  // ---- Initial render ----
   render();
 
-  // ---- Cleanup ----
   return () => {
     if (elapsedInterval) clearInterval(elapsedInterval);
   };
