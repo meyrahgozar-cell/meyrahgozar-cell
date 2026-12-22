@@ -577,6 +577,13 @@
             flex: 1;
             min-width: 0;
         }
+        .cmp-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 4px;font-size:12px}
+        .cmp-bar span{color:var(--muted);margin-inline-end:auto}
+        .cmp-bar button{font:inherit;color:var(--text);background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer}
+        .cmp-bar button[aria-pressed="true"]{border-color:var(--gold);color:var(--gold);font-weight:700}
+        .cmp-note,.cmp-line{font-size:11px;color:var(--muted)}
+        .cmp-line{margin:0 0 8px}
+        .cmp-mark{position:absolute;top:-3px;bottom:-3px;width:3px;margin-right:-1.5px;border-radius:2px;background:var(--gold)}
         .habit-bar-track {
             height: 8px;
             background: var(--card2);
@@ -2556,6 +2563,50 @@ html { touch-action: manipulation; }
         function tehranJalaali() {
             const t = isoDate(new Date()).split("-").map(Number);
             return jalaali.toJalaali(t[0], t[1], t[2]);
+        }
+
+        let cmpMonths = 1, cmpSeq = 0;
+        document.addEventListener("click", e => {
+            const b = e.target.closest("[data-cmp]");
+            if (b) { cmpMonths = +b.dataset.cmp; applyHabitCompare(); }
+        });
+        async function applyHabitCompare() {
+            const bar = document.querySelector(".cmp-bar");
+            if (!bar) return;
+            const card = bar.parentElement, note = card.querySelector(".cmp-note"), seq = ++cmpSeq;
+            bar.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.cmp === cmpMonths)));
+            card.querySelectorAll(".cmp-line,.cmp-mark").forEach(x => x.remove());
+            const starts = [];
+            for (let i = cmpMonths - 1; i >= 0; i--) {
+                let y = selectedYear, m = selectedMonth - i;
+                while (m < 1) { m += 12; y--; }
+                starts.push(jalaliRange(y, m).start);
+            }
+            let end = jalaliRange(selectedYear, selectedMonth).end;
+            const yest = isoDate(new Date(Date.now() - 864e5));
+            if (end > yest) end = yest;
+            if (end < starts[0]) end = isoDate(new Date());
+            note.textContent = "در حال محاسبه…";
+            const { data, error } = await db.rpc("get_habit_top5", { p_starts: starts, p_end: end, p_max: HABIT_MAX });
+            if (seq !== cmpSeq || !card.isConnected) return;
+            if (error) { console.warn(error); note.textContent = "مقایسه فعلاً در دسترس نیست."; return; }
+            note.textContent = cmpMonths === 1 ? "خط طلایی روی هر نوار، میانگین برترین‌های همان عادت است." : "عدد بالای هر ردیف مربوط به ماه انتخاب‌شده است و خط زیر آن کل بازه را مقایسه می‌کند.";
+            const pct = v => scoreText(Number(v)) + "٪";
+            (data || []).forEach(r => {
+                const item = card.querySelector(`.habit-item[data-k="${r.habit}"]`);
+                if (!item) return;
+                const track = item.querySelector(".habit-bar-track");
+                const line = document.createElement("div");
+                line.className = "cmp-line";
+                line.textContent = `میانگین ${scoreText(r.people)} نفر اول: ${pct(r.top_pct)} · شما: ${pct(r.my_pct)}`;
+                track.after(line);
+                if (cmpMonths === 1) {
+                    const mark = document.createElement("i");
+                    mark.className = "cmp-mark";
+                    mark.style.right = Number(r.top_pct) + "%";
+                    track.append(mark);
+                }
+            });
         }
 
         function jalaliRange(jy, jm) {
@@ -5016,7 +5067,7 @@ const spawnSparks = (speed, fromLeft) => {
                 habitsHtml = rows.map(r => {
                     const pctFa = scoreText(Math.round(r.pct * 10) / 10);
                     return `
-                    <div class="habit-item" data-pct="${r.pct.toFixed(1)}">
+                    <div class="habit-item" data-k="${r.k}" data-pct="${r.pct.toFixed(1)}">
                       <div class="habit-row" role="button" tabindex="0" aria-expanded="false">
                         <div class="habit-name">${r.info.icon} ${r.info.title}</div>
                         <div class="habit-pct ${r.tier}" data-pct-val="${r.pct}">۰٪</div>
@@ -5224,9 +5275,12 @@ const spawnSparks = (speed, fromLeft) => {
               <div class="card">
                 <div class="card-title">عملکرد عادت‌ها</div>
                 <div class="card-sub">درصد موفقیت · برای جزئیات محاسبه روی هر ردیف بزن</div>
+                <div class="cmp-bar" role="group" aria-label="بازه مقایسه"><span>مقایسه با ۵ نفر اول</span><button type="button" data-cmp="1">یک ماه</button><button type="button" data-cmp="2">دو ماه</button><button type="button" data-cmp="3">سه ماه</button></div>
+                <div class="cmp-note" aria-live="polite"></div>
                 ${habitsHtml}
               </div>
             `;
+            applyHabitCompare();
 
             const myKm = Number(kmInfo.myKm) || 0;
             const communityKm = Number(kmInfo.communityKm) || 0;
